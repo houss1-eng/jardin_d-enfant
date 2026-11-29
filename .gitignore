@@ -12,3 +12,6 @@ EcoleConnect-web.zip
 
 # Export de la base (données personnelles : noms, téléphones)
 donnees-*.json
+
+# Vercel (lien local du projet)
+.vercel

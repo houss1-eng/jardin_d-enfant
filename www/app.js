@@ -26,7 +26,8 @@ const PUBLICATIONS = {
   travail: { titre: 'Travail à la maison', icone: '📝', vide: 'Aucun travail à la maison.' }
 };
 const FORMATS_FICHIER = 'application/pdf,image/jpeg,image/png,image/webp,image/gif';
-const TAILLE_MAX = 5 * 1024 * 1024;   // 5 Mo (même limite que le serveur)
+const TAILLE_MAX = 4 * 1024 * 1024;   // 4 Mo (même limite que le serveur)
+const ENVOI_MAX = 4.3 * 1024 * 1024;  // poids total d'un envoi (Vercel refuse plus de 4,5 Mo par requête)
 const MAX_PHOTOS = 8;
 
 // ================= ÉTAT =================
@@ -51,6 +52,11 @@ const jamais = () => new Promise(() => {});   // promesse abandonnée : rien ne 
 async function api(chemin, { method = 'GET', body, libre = false } = {}) {
   const session = sessionNo;
   const avecFichier = body instanceof FormData;
+  if (avecFichier) {
+    let total = 0;
+    body.forEach(v => { total += v instanceof Blob ? v.size : String(v).length; });
+    if (total > ENVOI_MAX) throw new Error('Envoi trop lourd (4 Mo maximum par envoi) : envoyez moins de photos à la fois.');
+  }
   const headers = avecFichier ? {} : { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
   let res;
@@ -627,7 +633,7 @@ async function apercuLogo(input, idApercu) {
   if (!f) return;
   if (!f.type.startsWith('image/')) { toast('Choisissez une image (photo ou logo)', 'err'); input.value = ''; return; }
   const pret = await reduireLogo(f);
-  if (pret.size > TAILLE_MAX) { toast('Image trop volumineuse (5 Mo maximum)', 'err'); input.value = ''; return; }
+  if (pret.size > TAILLE_MAX) { toast('Image trop volumineuse (4 Mo maximum)', 'err'); input.value = ''; return; }
   logoChoisi[idApercu] = pret;
   $(idApercu).innerHTML = `<img src="${URL.createObjectURL(pret)}" alt="">`;
   // Le design de l'application prend les couleurs du logo (aperçu immédiat)
@@ -1145,7 +1151,7 @@ async function ajouterFichier(form, inputId, { imageSeulement = false } = {}) {
   const ok = imageSeulement ? brut.type.startsWith('image/') : FORMATS_FICHIER.split(',').includes(brut.type);
   if (!ok) { toast(imageSeulement ? 'Choisissez une image' : 'Format accepté : PDF ou image', 'err'); return false; }
   const f = await preparerFichier(brut);
-  if (f.size > TAILLE_MAX) { toast('Fichier trop volumineux (5 Mo maximum)', 'err'); return false; }
+  if (f.size > TAILLE_MAX) { toast('Fichier trop volumineux (4 Mo maximum)', 'err'); return false; }
   form.append('fichier', f, f.name);
   return true;
 }
@@ -1538,7 +1544,7 @@ async function choisirPhotoEmploi(input) {
   if (!f) return;
   if (!FORMATS_FICHIER.split(',').includes(f.type)) return toast('Format accepté : photo ou PDF', 'err');
   const p = await preparerFichier(f);   // photo réduite avant l'envoi
-  if (p.size > TAILLE_MAX) return toast('Fichier trop volumineux (5 Mo maximum)', 'err');
+  if (p.size > TAILLE_MAX) return toast('Fichier trop volumineux (4 Mo maximum)', 'err');
   photoEmploi = p;
   afficherPhotoEmploi();
 }
@@ -1678,7 +1684,7 @@ async function ajouterPhotosPub(input) {
     if (photosPub.length >= MAX_PHOTOS) { toast(`${MAX_PHOTOS} photos maximum`, 'err'); break; }
     if (!FORMATS_FICHIER.split(',').includes(f.type)) { toast('Format accepté : photo ou PDF', 'err'); continue; }
     const p = await preparerFichier(f);   // photo réduite avant l'envoi
-    if (p.size > TAILLE_MAX) { toast('Fichier trop volumineux (5 Mo maximum)', 'err'); continue; }
+    if (p.size > TAILLE_MAX) { toast('Fichier trop volumineux (4 Mo maximum)', 'err'); continue; }
     photosPub.push(p);
   }
   afficherPhotosPub();
@@ -1867,7 +1873,7 @@ async function choisirPiece(input, zone) {
   if (!f) return;
   if (!FORMATS_FICHIER.split(',').includes(f.type)) return toast('Format accepté : photo (JPG, PNG…) ou PDF', 'err');
   const p = await preparerFichier(f);
-  if (p.size > TAILLE_MAX) return toast('Fichier trop volumineux (5 Mo maximum)', 'err');
+  if (p.size > TAILLE_MAX) return toast('Fichier trop volumineux (4 Mo maximum)', 'err');
   pieces[zone] = p;
   afficherPiece(zone);
 }
@@ -1883,7 +1889,7 @@ function afficherPiece(zone) {
     <button type="button" class="btn btn-light btn-sm" onclick="retirerPiece('${zone}')">✕</button></div>`;
 }
 // Zone de message avec 📷 (appareil photo) et 📎 (fichier)
-function boiteMessage(idTexte, zone, placeholder, aide = "Photo d'un certificat ou PDF (5 Mo max)") {
+function boiteMessage(idTexte, zone, placeholder, aide = "Photo d'un certificat ou PDF (4 Mo max)") {
   delete pieces[zone];
   return `<div class="message-box">
     <textarea id="${idTexte}" required maxlength="2000" placeholder="${placeholder}"></textarea>
@@ -2115,7 +2121,7 @@ async function choisirPhotoMenu(input) {
   if (!f) return;
   if (!FORMATS_FICHIER.split(',').includes(f.type)) return toast('Format accepté : photo ou PDF', 'err');
   const p = await preparerFichier(f);   // photo réduite avant l'envoi
-  if (p.size > TAILLE_MAX) return toast('Fichier trop volumineux (5 Mo maximum)', 'err');
+  if (p.size > TAILLE_MAX) return toast('Fichier trop volumineux (4 Mo maximum)', 'err');
   photoMenu = p;
   afficherPhotoMenu();
 }
@@ -2442,7 +2448,7 @@ const VUES = {
             <option value="">— Choisir un élève —</option>${optionsElevesParClasse(reclam.eleve)}</select></div>
           <div class="field"><label for="ne-type">Type</label><select id="ne-type">${options(TYPES_NOTE)}</select></div>
           <div class="field full"><label for="ne-sujet">Sujet</label><input id="ne-sujet" required maxlength="200" placeholder="Ex : Très bonne participation aujourd'hui"></div>
-          <div class="field full"><label>Message</label>${boiteMessage('ne-message', 'ne-piece', 'Écrivez la note pour les parents…', 'Photo ou PDF (5 Mo max)')}</div>
+          <div class="field full"><label>Message</label>${boiteMessage('ne-message', 'ne-piece', 'Écrivez la note pour les parents…', 'Photo ou PDF (4 Mo max)')}</div>
           <div class="field full"><button class="btn btn-primary">📒 Envoyer aux parents</button></div>
         </form>` : vide('Aucun élève. Ajoutez-en dans « Élèves ».'))
         + carte(`Notes envoyées (${DB.notesEleves.length})`, DB.notesEleves.length

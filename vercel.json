@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install --prefix server",
+  "buildCommand": "node server/seed.js",
+  "outputDirectory": "www",
+  "rewrites": [
+    { "source": "/api/:chemin*", "destination": "/api/index" }
+  ],
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 60,
+      "includeFiles": "server/{schema.sql,plateforme.sql,logo.png,polices/**,node_modules/pdfkit/js/data/**}"
+    }
+  },
+  "crons": [
+    { "path": "/api/cron/menage", "schedule": "0 3 * * *" }
+  ],
+  "headers": [
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+  ]
+}

@@ -1,5 +1,5 @@
 /* Service worker : l'application fonctionne hors-ligne une fois ouverte une première fois */
-const CACHE = 'tefli-v19';
+const CACHE = 'tefli-v20';
 const FICHIERS = [
   './', './index.html', './style.css', './config.js', './theme.js', './app.js', './manifest.webmanifest',
   './img/tefli-logo.png', './fonts/nunito.woff2', './fonts/baloo2.woff2',

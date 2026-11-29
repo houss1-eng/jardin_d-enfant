@@ -32,7 +32,8 @@ export const pool = new pg.Pool({
   connectionString: adresseBase(process.env.DATABASE_URL),
   // Sans DATABASE_SSL, on suit l'URL (ex. "?sslmode=require" pour Neon)
   ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
-  max: Number(process.env.DATABASE_MAX) || 10
+  // Vercel : chaque instance (fonction) a ses propres connexions → peu par instance
+  max: Number(process.env.DATABASE_MAX) || (process.env.VERCEL ? 3 : 10)
 });
 
 // Connexion inactive coupée par la base (Neon en veille, redémarrage…) : sans ce gestionnaire, le serveur

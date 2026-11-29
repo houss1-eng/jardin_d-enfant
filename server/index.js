@@ -128,8 +128,10 @@ function telephone(v, nom, obligatoire = false) {
 }
 const classeExiste = async nom => (await q('SELECT 1 FROM classes WHERE nom = $1', [nom])).length > 0;
 
-// ================= FICHIERS (photos / PDF, 5 Mo max) =================
-const TAILLE_MAX = 5 * 1024 * 1024;
+// ================= FICHIERS (photos / PDF, 4 Mo max) =================
+// Vercel refuse les requêtes de plus de 4,5 Mo : un fichier fait 4 Mo au maximum (l'application vérifie
+// aussi le poids total d'un envoi de plusieurs photos)
+const TAILLE_MAX = 4 * 1024 * 1024;
 const MAX_PHOTOS = 8;
 const multerMemoire = multer({ storage: multer.memoryStorage(), limits: { fileSize: TAILLE_MAX, files: MAX_PHOTOS } });
 // multer lit le formulaire au fil des événements du réseau : le jardin de la requête (contexte) y est perdu.
@@ -252,7 +254,16 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '200kb' }));
 
-app.set('trust proxy', 1);   // Render : adresse IP réelle du visiteur (limite des inscriptions)
+app.set('trust proxy', 1);   // Vercel / Render : adresse IP réelle du visiteur (limite des inscriptions)
+
+// Vercel (fonctions serverless) : pas de démarrage unique du serveur. Les clés des notifications sont
+// chargées à la première requête de chaque instance (les tables sont mises à jour au déploiement : vercel.json).
+let pushPret = null;
+if (process.env.VERCEL) {
+  app.use('/api', (req, res, next) => {
+    (pushPret = pushPret || push.initialiserPush()).then(() => next(), e => { pushPret = null; next(e); });
+  });
+}
 
 app.get('/api/sante', async (req, res) => {
   await qPlateforme('SELECT 1');
@@ -1009,6 +1020,18 @@ app.delete('/api/plateforme/contacts/:id', cleePlateforme, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Vercel Cron (vercel.json) : ménage des notifications lues, chaque nuit. Vercel envoie
+// « Authorization: Bearer <CRON_SECRET> » (variable d'environnement CRON_SECRET du projet).
+app.get('/api/cron/menage', async (req, res) => {
+  const secret = process.env.CRON_SECRET || '';
+  const h = t => createHash('sha256').update(t).digest();
+  if (secret.length < 16 || !timingSafeEqual(h('Bearer ' + secret), h(String(req.headers.authorization || '')))) {
+    return res.status(401).json({ erreur: 'Non autorisé' });
+  }
+  await menage();
+  res.json({ ok: true });
+});
+
 // ================= FICHIERS DE L'APPLICATION WEB =================
 app.use('/api', (req, res) => res.status(404).json({ erreur: 'Route inconnue' }));
 app.use(express.static(fileURLToPath(new URL('../www', import.meta.url))));
@@ -1018,7 +1041,7 @@ app.use((err, req, res, next) => {
   if (err instanceof Erreur) return res.status(err.status).json({ erreur: err.message });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ erreur: 'Requête invalide' });
   if (err instanceof multer.MulterError) return res.status(400).json({
-    erreur: err.code === 'LIMIT_FILE_SIZE' ? 'Fichier trop volumineux (5 Mo maximum).'
+    erreur: err.code === 'LIMIT_FILE_SIZE' ? 'Fichier trop volumineux (4 Mo maximum).'
       : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE' ? `${MAX_PHOTOS} photos maximum.`
       : 'Envoi du fichier impossible.'
   });
@@ -1027,22 +1050,30 @@ app.use((err, req, res, next) => {
 });
 
 // ================= DÉMARRAGE =================
-const PORT = Number(process.env.PORT) || 3000;
-try {
-  const jardins = await initialiser();
-  console.log(`✔ ${jardins.length} jardin(s) d'enfants : ${jardins.map(j => j.code).join(', ') || 'aucun (inscription sur la page d\'accueil)'}`);
-  await push.initialiserPush();
-  // Ménage des notifications lues, dans chaque jardin : au démarrage puis toutes les heures
-  const menage = async () => {
-    for (const j of await tousLesJardins().catch(() => []))
-      await dansJardin(j, effacerNotificationsLues).catch(e => console.error(`⚠ Ménage des notifications (${j.code}) :`, e.message));
-  };
-  menage();
-  setInterval(menage, 60 * 60 * 1000);
-  app.listen(PORT, '0.0.0.0', () => console.log(`✔ Tefli API sur http://localhost:${PORT}`));
-} catch (e) {
-  console.error('✖ Impossible de démarrer :', e.message);
-  console.error('  → Vérifiez que la base est lancée (« docker compose up -d ») et DATABASE_URL dans server/.env');
-  await pool.end();
-  process.exit(1);
+// Ménage des notifications lues, dans chaque jardin
+async function menage() {
+  for (const j of await tousLesJardins().catch(() => []))
+    await dansJardin(j, effacerNotificationsLues).catch(e => console.error(`⚠ Ménage des notifications (${j.code}) :`, e.message));
+}
+
+// Vercel : l'application est exportée (api/index.mjs) au lieu d'écouter un port. Les tables sont mises à jour
+// au déploiement (« node server/seed.js », vercel.json) et le ménage est lancé chaque nuit par Vercel Cron.
+export default app;
+
+if (!process.env.VERCEL) {
+  const PORT = Number(process.env.PORT) || 3000;
+  try {
+    const jardins = await initialiser();
+    console.log(`✔ ${jardins.length} jardin(s) d'enfants : ${jardins.map(j => j.code).join(', ') || 'aucun (inscription sur la page d\'accueil)'}`);
+    await push.initialiserPush();
+    // Ménage : au démarrage puis toutes les heures
+    menage();
+    setInterval(menage, 60 * 60 * 1000);
+    app.listen(PORT, '0.0.0.0', () => console.log(`✔ Tefli API sur http://localhost:${PORT}`));
+  } catch (e) {
+    console.error('✖ Impossible de démarrer :', e.message);
+    console.error('  → Vérifiez que la base est lancée (« docker compose up -d ») et DATABASE_URL dans server/.env');
+    await pool.end();
+    process.exit(1);
+  }
 }
