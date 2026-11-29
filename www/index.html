@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1d4630">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tefli">
+  <title>Tefli · طفلي — jardins d'enfants</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ================= PAGE DE PRÉSENTATION : ce que fait Tefli, côté administration et côté parents =================
+       Affichée à la première visite (aucun jardin choisi, pas connecté) ; ensuite via « Découvrir l'application Tefli » -->
+  <div id="landing" class="landing hidden">
+    <p class="ld-dispo"><svg class="ld-drapeau" viewBox="0 0 30 20" width="27" height="18" aria-label="Tunisie" role="img">
+        <rect width="30" height="20" rx="2" fill="#e70013"/><circle cx="15" cy="10" r="5" fill="#fff"/>
+        <circle cx="15" cy="10" r="3.75" fill="#e70013"/><circle cx="15.9" cy="10" r="3" fill="#fff"/>
+        <polygon fill="#e70013" points="14.9,10 15.97,9.62 16,8.48 16.7,9.38 17.79,9.06 17.15,10 17.79,10.94 16.7,10.62 16,11.52 15.97,10.38"/></svg><span>Disponible dans les <strong>24 gouvernorats</strong> de Tunisie</span>
+      <span class="ld-dispo-ar" lang="ar" dir="rtl">متوفّر في 24 ولاية</span></p>
+    <header class="ld-nav">
+      <div class="ld-marque"><img src="img/tefli-logo.png" alt="" width="640" height="423"><span>Tefli · <span lang="ar">طفلي</span></span></div>
+      <div class="ld-nav-droite">
+        <button type="button" class="btn btn-primary btn-sm" onclick="quitterLanding('choix')">Se connecter</button>
+      </div>
+    </header>
+
+    <section class="ld-hero">
+      <div class="ld-hero-texte">
+        <span class="ld-pastille">🧸 L'application des jardins d'enfants</span>
+        <h1>Le jardin d'enfants et les parents, <span class="ld-surligne">main dans la main</span></h1>
+        <p class="ld-ar" lang="ar" dir="rtl">الروضة والأولياء، يدًا بيد 🤝</p>
+        <p class="ld-intro">Tefli réunit en une seule application la journée de l'enfant : l'appel, les cours du jour en photos,
+          le travail à la maison, la cantine, les événements… L'administration l'envoie, les parents le reçoivent
+          tout de suite sur leur téléphone.</p>
+        <div class="ld-actions">
+          <button type="button" class="btn btn-primary ld-gros" onclick="quitterLanding('choix')">🔍 Trouver mon jardin</button>
+          <button type="button" class="btn btn-light ld-gros" onclick="quitterLanding('inscription')">🏫 Inscrire mon jardin</button>
+        </div>
+        <a href="#" class="ld-lien-install" id="ld-lien-install"
+          onclick="document.getElementById('ld-installer').scrollIntoView({ behavior: 'smooth' }); return false;">📲 Comment installer l'application sur mon téléphone ?</a>
+      </div>
+      <div class="ld-hero-visuel" aria-hidden="true">
+        <img src="img/tefli-logo.png" alt="" width="640" height="423">
+        <span class="ld-bulle b1">✅ Youssef est arrivé</span>
+        <span class="ld-bulle b2">📚 Nouveau cours : la lettre ب</span>
+        <span class="ld-bulle b3">🍽️ Menu de la semaine</span>
+      </div>
+    </section>
+
+    <!-- Côté administration -->
+    <section class="ld-section ld-cote ld-cote-admin">
+      <div class="ld-cote-texte">
+        <p class="ld-sur">🏫 Côté administration · <span lang="ar" dir="rtl">جهة الإدارة</span></p>
+        <h2>Tout le jardin d'enfants dans votre poche</h2>
+        <p class="ld-sous">Le directeur et l'équipe gèrent les classes et informent les parents en quelques touches.</p>
+        <ul class="ld-grille">
+          <li class="ld-anim"><span class="ld-ico">✅</span><div><strong>Faire l'appel</strong>Classe par classe, en un geste. Les parents des absents sont prévenus.</div></li>
+          <li class="ld-anim"><span class="ld-ico">📚</span><div><strong>Cours du jour</strong>Texte, photos ou PDF, par classe et par matière.</div></li>
+          <li class="ld-anim"><span class="ld-ico">📝</span><div><strong>Travail à la maison</strong>Les devoirs pour le lendemain, envoyés à toute la classe.</div></li>
+          <li class="ld-anim"><span class="ld-ico">🍽️</span><div><strong>Cantine</strong>Le menu de la semaine en photo et les repas réservés chaque jour.</div></li>
+          <li class="ld-anim"><span class="ld-ico">🧒</span><div><strong>Élèves et parents</strong>La fiche de chaque enfant avec sa photo, et les comptes des parents.</div></li>
+          <li class="ld-anim"><span class="ld-ico">🗓️</span><div><strong>Emplois du temps</strong>Celui de chaque classe, toujours à jour.</div></li>
+          <li class="ld-anim"><span class="ld-ico">🎉</span><div><strong>Événements</strong>Fêtes et sorties, avec un compte à rebours.</div></li>
+          <li class="ld-anim"><span class="ld-ico">📩</span><div><strong>Réclamations</strong>Messages et certificats des parents, au même endroit.</div></li>
+        </ul>
+      </div>
+      <div class="ld-telephone ld-anim" aria-hidden="true">
+        <div class="ld-ecran">
+          <div class="ld-ecran-titre">✅ Faire l'appel · Classe A</div>
+          <div class="ld-appel"><span class="ld-av" style="--av:#2e7d32">Y</span>Youssef<b class="ok">✓</b></div>
+          <div class="ld-appel"><span class="ld-av" style="--av:#d63027">M</span>Mariem<b class="ok">✓</b></div>
+          <div class="ld-appel"><span class="ld-av" style="--av:#b0176a">S</span>Salma<b class="ko">✗</b></div>
+          <div class="ld-appel"><span class="ld-av" style="--av:#2b6ca8">A</span>Adam<b class="ok">✓</b></div>
+          <div class="ld-bouton">📤 Envoyer aux parents</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Côté parents -->
+    <section class="ld-section ld-cote ld-cote-parents">
+      <div class="ld-telephone ld-anim" aria-hidden="true">
+        <div class="ld-ecran">
+          <div class="ld-notif">🔔 <b>Nouveau cours</b> · Langue arabe</div>
+          <div class="ld-enfant">
+            <span class="ld-etoile">⭐</span>
+            <span class="ld-av ld-av-grand" style="--av:#2e7d32">Y</span>
+            <strong>Youssef</strong>
+            <span class="ld-mini">Classe A · 5 ans</span>
+            <span class="ld-bravo">🌟 Bravo Youssef !</span>
+            <span class="ld-badges"><i>📚 1 cours</i><i>📝 1 travail</i></span>
+          </div>
+        </div>
+      </div>
+      <div class="ld-cote-texte">
+        <p class="ld-sur">👨‍👩‍👧 Côté parents · <span lang="ar" dir="rtl">جهة الأولياء</span></p>
+        <h2>La journée de votre enfant, en direct</h2>
+        <p class="ld-sous">Les parents se connectent avec leur numéro de téléphone, sans rien à installer de compliqué.</p>
+        <ul class="ld-grille">
+          <li class="ld-anim"><span class="ld-ico">👧</span><div><strong>Tous vos enfants</strong>Frères et sœurs dans un seul compte.</div></li>
+          <li class="ld-anim"><span class="ld-ico">📚</span><div><strong>Cours du jour</strong>Ce que votre enfant a appris, avec les photos.</div></li>
+          <li class="ld-anim"><span class="ld-ico">📝</span><div><strong>Travail pour demain</strong>Pour réviser ensemble à la maison.</div></li>
+          <li class="ld-anim"><span class="ld-ico">📋</span><div><strong>Absences</strong>Prévenus le jour même, avec l'historique.</div></li>
+          <li class="ld-anim"><span class="ld-ico">🍽️</span><div><strong>Cantine</strong>Le menu de la semaine et le choix des jours de cantine.</div></li>
+          <li class="ld-anim"><span class="ld-ico">🎉</span><div><strong>Événements</strong>Les fêtes et sorties à ne pas manquer.</div></li>
+          <li class="ld-anim"><span class="ld-ico">✉️</span><div><strong>Écrire à l'école</strong>Une question, un certificat médical, une absence à justifier.</div></li>
+          <li class="ld-anim"><span class="ld-ico">🔔</span><div><strong>Notifications</strong>Sur le téléphone, même quand l'application est fermée.</div></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Cantine : le menu → les parents choisissent les jours → la liste des repas -->
+    <section class="ld-section ld-cote ld-cantine">
+      <div class="ld-cote-texte">
+        <p class="ld-sur">🍽️ Cantine · <span lang="ar" dir="rtl">المطعم</span></p>
+        <h2>La cantine, sans papier ni oubli</h2>
+        <p class="ld-sous">Chaque semaine, les parents choisissent eux-mêmes les jours de cantine de leur enfant,
+          et le jardin sait exactement combien de repas préparer.</p>
+        <ol class="ld-flux">
+          <li class="ld-anim"><span class="ld-flux-ico">🏫</span><div><strong>L'administration envoie le menu de la semaine</strong>
+            En photo ou en PDF, avec les jours où la cantine est ouverte. Les parents reçoivent une notification.</div></li>
+          <li class="ld-anim"><span class="ld-flux-ico">👆</span><div><strong>Les parents choisissent les jours</strong>
+            Ils touchent les jours où leur enfant mange à la cantine, puis enregistrent. Ils peuvent changer jusqu'à la veille.</div></li>
+          <li class="ld-anim"><span class="ld-flux-ico">📋</span><div><strong>L'administration voit la liste des repas</strong>
+            Jour par jour et classe par classe, avec le parent qui a fait le choix. Elle est prévenue à chaque changement.</div></li>
+        </ol>
+      </div>
+      <div class="ld-telephone ld-anim" aria-hidden="true">
+        <div class="ld-ecran">
+          <div class="ld-ecran-titre">🍽️ Jours de cantine de Youssef</div>
+          <div class="ld-menu-photo"><span>📅 Menu de la semaine</span><small>Couscous · Poisson · Pâtes · Riz…</small></div>
+          <div class="ld-jours">
+            <span class="pris"><b>Lun</b>🍽️</span><span><b>Mar</b>–</span><span class="pris"><b>Mer</b>🍽️</span>
+            <span class="pris"><b>Jeu</b>🍽️</span><span><b>Ven</b>–</span>
+          </div>
+          <div class="ld-mini-total">3 repas cette semaine</div>
+          <div class="ld-bouton">✅ Enregistrer</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Réclamations : les parents écrivent, l'école répond -->
+    <section class="ld-section ld-cote ld-cote-parents ld-reclam">
+      <div class="ld-telephone ld-anim" aria-hidden="true">
+        <div class="ld-ecran">
+          <div class="ld-ecran-titre">✉️ Réclamations</div>
+          <div class="ld-msg ld-msg-parent"><b>📄 Certificat médical</b>Absence de Youssef le 29/09<span class="ld-pj">📎 certificat.jpg</span></div>
+          <div class="ld-msg ld-msg-ecole"><b>↩️ Administration</b>Bien reçu, merci ! Bon rétablissement à Youssef 💛</div>
+          <div class="ld-statut">✔ Traitée</div>
+          <div class="ld-msg ld-msg-note"><b>📒 Félicitations</b>Youssef a très bien participé aujourd'hui ⭐</div>
+        </div>
+      </div>
+      <div class="ld-cote-texte">
+        <p class="ld-sur">📩 Réclamations des parents · <span lang="ar" dir="rtl">مراسلات الأولياء</span></p>
+        <h2>Les parents écrivent, l'école répond</h2>
+        <p class="ld-sous">Plus besoin de passer au bureau ni de chercher un numéro : tout passe par l'application, et rien ne se perd.</p>
+        <ol class="ld-flux">
+          <li class="ld-anim"><span class="ld-flux-ico">✉️</span><div><strong>Le parent envoie son message</strong>
+            Certificat médical, déclaration d'absence, réclamation, question… avec une photo ou un PDF si besoin.</div></li>
+          <li class="ld-anim"><span class="ld-flux-ico">🔔</span><div><strong>L'administration est prévenue tout de suite</strong>
+            Les messages en attente sont comptés sur le tableau de bord, avec le nom de l'enfant et le téléphone du parent.</div></li>
+          <li class="ld-anim"><span class="ld-flux-ico">↩️</span><div><strong>L'école répond</strong>
+            Le parent reçoit la réponse avec une notification, et le message passe en « Traitée ».</div></li>
+          <li class="ld-anim"><span class="ld-flux-ico">📒</span><div><strong>Et dans l'autre sens : les notes aux parents</strong>
+            Félicitations, santé, comportement : une note qui arrive seulement chez les parents de l'enfant concerné.</div></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Comment ça marche -->
+    <section class="ld-section ld-etapes">
+      <p class="ld-sur">🚀 Comment ça marche ? · <span lang="ar" dir="rtl">كيف يعمل؟</span></p>
+      <h2>Prêt en trois étapes</h2>
+      <ol>
+        <li class="ld-anim"><span class="ld-num">1</span><strong>Le jardin demande son inscription</strong>L'équipe Tefli appelle le directeur et ouvre l'espace du jardin.</li>
+        <li class="ld-anim"><span class="ld-num">2</span><strong>Le directeur prépare son jardin</strong>Logo et couleurs, classes, élèves et comptes des parents.</li>
+        <li class="ld-anim"><span class="ld-num">3</span><strong>Les parents se connectent</strong>Avec leur numéro de téléphone, et suivent la journée de leurs enfants.</li>
+      </ol>
+      <ul class="ld-atouts">
+        <li class="ld-anim">🎨 <span><strong>Aux couleurs de votre jardin</strong>L'application prend les couleurs de votre logo.</span></li>
+        <li class="ld-anim">🔒 <span><strong>Données séparées</strong>Chaque jardin a son propre espace, invisible des autres.</span></li>
+        <li class="ld-anim">📲 <span><strong>Sur tous les téléphones</strong>Android et iPhone, à installer sur l'écran d'accueil.</span></li>
+      </ul>
+    </section>
+
+    <!-- Tarifs -->
+    <section class="ld-section ld-tarifs" id="ld-tarifs">
+      <p class="ld-sur">💰 Tarifs · <span lang="ar" dir="rtl">الأسعار</span></p>
+      <h2>Simple et sans surprise</h2>
+      <p class="ld-sous">Choisissez la formule qui convient à votre jardin d'enfants.</p>
+      <div class="ld-offres">
+        <div class="ld-offre ld-anim">
+          <span class="ld-offre-ico">🏫</span>
+          <h3>Formule Jardin</h3>
+          <p class="ld-prix"><strong>249</strong> DT <span>/ an</span></p>
+          <ul>
+            <li>✅ Espace administration complet : appel, cours, travail, cantine, événements…</li>
+            <li>✅ Le logo et les couleurs de votre jardin</li>
+            <li>✅ Les données de votre jardin, séparées des autres</li>
+          </ul>
+          <div class="ld-option">🧒 Espaces parents : <strong>? DT</strong> / mois par enfant, <strong>payés par le jardin d'enfants</strong>
+            <span class="ld-option-detail">C'est vous qui voyez ensuite avec les parents : vous fixez votre propre prix.</span></div>
+          <button type="button" class="btn btn-light btn-block ld-gros" onclick="quitterLanding('inscription')">🏫 Inscrire mon jardin</button>
+        </div>
+        <div class="ld-offre ld-offre-vedette ld-anim">
+          <span class="ld-ruban">🌈 Tout compris</span>
+          <span class="ld-offre-ico">⭐</span>
+          <h3>Formule Tout compris</h3>
+          <p class="ld-prix"><strong>2490</strong> DT <span>/ an</span></p>
+          <ul>
+            <li>✅ Espace administration complet</li>
+            <li>✅ <strong>Tous les comptes parents inclus</strong>, sans frais par mois</li>
+            <li>✅ Notifications sur les téléphones des parents</li>
+            <li>✅ Le logo et les couleurs de votre jardin</li>
+          </ul>
+          <button type="button" class="btn btn-primary btn-block ld-gros" onclick="quitterLanding('inscription')">🏫 Inscrire mon jardin</button>
+        </div>
+      </div>
+      <!-- Prix sur demande : un seul formulaire sous les deux formules ; la personne laisse juste son numéro,
+           le propriétaire la rappelle (plateforme.html) -->
+      <div class="ld-rappel-zone ld-rappel-unique ld-anim">
+        <form class="ld-rappel" onsubmit="demanderPrix(event, 'Tarifs')">
+          <label for="prix-tel">📞 Laissez votre numéro, on vous appelle :</label>
+          <div class="ld-rappel-ligne">
+            <input id="prix-tel" type="tel" required inputmode="tel" autocomplete="tel"
+              oninvalid="this.setCustomValidity('Écrivez votre numéro de téléphone 📞')" oninput="this.setCustomValidity('')">
+            <button class="btn btn-primary" type="submit">Rappelez-moi</button>
+          </div>
+          <p class="ld-rappel-erreur" role="alert"></p>
+        </form>
+        <p class="ld-rappel-ok hidden" role="status"></p>
+      </div>
+      <p class="ld-nb ld-anim">📌 <b>NB :</b> laissez votre numéro de téléphone et nous vous appelons pour vous dire
+        combien coûte le « <b>?</b> ».</p>
+      <p class="ld-note ld-anim">💡 <span><strong>Votre tarif avec les parents, c'est vous qui le fixez.</strong>
+        Vous pouvez proposer votre propre prix aux parents de votre jardin d'enfants, ou l'inclure dans vos frais.
+        <span class="ld-note-ar" lang="ar" dir="rtl">أنتم تحدّدون السعر مع أولياء روضتكم.</span></span></p>
+    </section>
+
+    <!-- Installation sur le téléphone (cachée dans l'application déjà installée) -->
+    <section class="ld-section ld-installer" id="ld-installer">
+      <p class="ld-sur">📲 Installation · <span lang="ar" dir="rtl">طريقة التثبيت</span></p>
+      <h2>Installez Tefli sur votre téléphone</h2>
+      <p class="ld-sous">Gratuit, sans App Store ni Play Store : en 20 secondes, Tefli a son icône sur l'écran d'accueil,
+        comme une vraie application.</p>
+      <div class="ld-install-grille">
+        <div class="ld-install ld-anim">
+          <h3><span class="ld-install-ico">🤖</span>Android <small>avec Chrome</small></h3>
+          <ol>
+            <li>Ouvrez le site de Tefli dans <b>Chrome</b></li>
+            <li>Touchez le menu <b class="ld-touche">⋮</b> en haut à droite</li>
+            <li>Choisissez <b>« Installer l'application »</b> <span class="ld-ou">(ou « Ajouter à l'écran d'accueil »)</span></li>
+            <li>Confirmez avec <b>« Installer »</b></li>
+          </ol>
+        </div>
+        <div class="ld-install ld-anim">
+          <h3><span class="ld-install-ico">🍎</span>iPhone <small>avec Safari</small></h3>
+          <ol>
+            <li>Ouvrez le site de Tefli dans <b>Safari</b></li>
+            <li>Touchez <b>« Partager »</b> <b class="ld-touche">⬆︎</b> en bas de l'écran <span class="ld-ou">(iOS 26 : bouton ⋯ puis « Partager »)</span></li>
+            <li>Choisissez <b>« Sur l'écran d'accueil »</b></li>
+            <li>Touchez <b>« Ajouter »</b> en haut à droite</li>
+          </ol>
+        </div>
+      </div>
+      <p class="ld-install-fin ld-anim">✅ Ouvrez ensuite Tefli depuis la nouvelle icône, choisissez votre jardin, connectez-vous,
+        puis activez les notifications 🔔.</p>
+      <button type="button" class="btn btn-primary ld-gros" onclick="ouvrirGuideInstall()">📲 Installer maintenant</button>
+    </section>
+
+    <section class="ld-final">
+      <h2>Prêts à commencer ? 🌈</h2>
+      <p lang="ar" dir="rtl">ابدأوا الآن مع طفلي</p>
+      <div class="ld-actions">
+        <button type="button" class="btn ld-gros ld-blanc" onclick="quitterLanding('choix')">🔍 Trouver mon jardin</button>
+        <button type="button" class="btn ld-gros ld-contour" onclick="quitterLanding('inscription')">🏫 Inscrire mon jardin</button>
+      </div>
+      <button type="button" class="ld-final-contact" onclick="quitterLanding('contact')">📞 Ou contactez-nous : on fait l'inscription pour vous</button>
+    </section>
+    <p class="signature">Tefli · طفلي · Powered by <a href="https://www.facebook.com/share/1d9yXyNn6S/" target="_blank" rel="noopener"><strong>N&amp;H</strong></a></p>
+  </div>
+
+  <!-- ================= PAGE DE CONNEXION : 1. choisir son jardin · 2. (ou) l'inscrire · 3. se connecter ================= -->
+  <section id="login-page" class="login-page">
+    <!-- Fond animé (fournitures et étoiles qui montent) : rempli par app.js -->
+    <div class="fond-anime" id="fond-anime" aria-hidden="true"></div>
+
+    <!-- 1. Choisir son jardin d'enfants -->
+    <div class="login-card" id="carte-choix">
+      <img class="tefli-logo" src="img/tefli-logo.png" alt="" width="640" height="423" draggable="false">
+      <h1 class="tefli-titre">Tefli · <span lang="ar" dir="rtl">طفلي</span></h1>
+      <p class="slogan">L'application des jardins d'enfants 🧸</p>
+      <p class="slogan-ar" lang="ar" dir="rtl">تطبيق رياض الأطفال</p>
+
+      <form class="choix-form" onsubmit="event.preventDefault(); chercherJardins()">
+        <label for="jardin-recherche">Votre jardin d'enfants</label>
+        <input type="search" id="jardin-recherche" placeholder="Nom, ville ou code du jardin…" autocomplete="off"
+          autocapitalize="off" oninput="chercherJardinsBientot()">
+      </form>
+      <ul id="jardins-liste" class="jardins-liste" aria-live="polite"></ul>
+
+      <div class="ou-separateur"><span>ou</span></div>
+      <button type="button" class="btn btn-light btn-block" onclick="afficherEtape('inscription')">
+        🏫 Inscrire mon jardin d'enfants</button>
+      <p class="small muted" style="margin-top:8px">Directeurs : demandez l'inscription de votre jardin, nous vous appelons pour la confirmer.</p>
+      <p class="contact-ou">ou bien</p>
+      <button type="button" class="btn btn-contact btn-block" onclick="afficherEtape('contact')">
+        📞 Contactez-nous, on fait l'inscription pour vous</button>
+      <button type="button" class="lien-retour" onclick="voirLanding()">✨ Découvrir l'application Tefli</button>
+      <button type="button" class="lien-proprio" onclick="afficherEtape('proprietaire')">🔑 Espace propriétaire</button>
+    </div>
+
+    <!-- Espace propriétaire de Tefli : la clé PLATEFORME_CLE ouvre plateforme.html (gardée le temps de la session) -->
+    <div class="login-card hidden" id="carte-proprietaire">
+      <h2 class="carte-titre">🔑 Espace propriétaire</h2>
+      <p class="small muted">Messages « Contactez-nous », demandes d'inscription et jardins d'enfants.</p>
+      <form id="proprio-form" onsubmit="ouvrirProprietaire(event)">
+        <input type="text" name="username" value="proprietaire" autocomplete="username" hidden>
+        <label for="proprio-cle">Clé propriétaire</label>
+        <input type="password" id="proprio-cle" required autocomplete="current-password" placeholder="••••••••••••">
+        <p id="proprio-error" class="error"></p>
+        <button class="btn btn-primary btn-block" type="submit">Ouvrir l'espace propriétaire</button>
+      </form>
+      <button type="button" class="lien-retour" onclick="afficherEtape('choix')">← Retour</button>
+    </div>
+
+    <!-- 2. Inscrire un nouveau jardin d'enfants : nom, photo, premier compte administrateur -->
+    <div class="login-card hidden" id="carte-inscription">
+      <h2 class="carte-titre">🏫 Inscrire mon jardin d'enfants</h2>
+      <p class="small muted">Envoyez votre demande : l'équipe Tefli vous appelle pour la confirmer, puis votre espace est ouvert.</p>
+      <form id="inscription-form" onsubmit="inscrireJardin(event)">
+        <div class="logo-choix">
+          <label class="logo-apercu" for="ins-logo" id="ins-logo-apercu" title="Photo ou logo du jardin">
+            <span>📷<br>Photo / logo</span>
+          </label>
+          <input type="file" id="ins-logo" accept="image/*" onchange="apercuLogo(this, 'ins-logo-apercu')">
+        </div>
+        <p class="small muted">Les couleurs de l'application suivront celles de votre logo.</p>
+        <div id="ins-theme" class="theme-choix hidden"></div>
+
+        <label for="ins-nom">Nom du jardin d'enfants</label>
+        <input id="ins-nom" required maxlength="80" placeholder="Ex : Jardin d'enfants Les Petits Lions" oninput="proposerCode()">
+
+        <label for="ins-ville">Ville</label>
+        <input id="ins-ville" maxlength="80" placeholder="Ex : Gabès">
+
+        <label for="ins-code">Code du jardin <span class="muted small">(pour les parents, lettres et chiffres)</span></label>
+        <input id="ins-code" maxlength="30" pattern="[a-zA-Z0-9]{3,30}" autocapitalize="off" placeholder="lespetitslions"
+          oninput="this.dataset.touche = '1'">
+
+        <p class="ins-section">Compte du directeur / de la directrice</p>
+        <label for="ins-admin">Votre nom</label>
+        <input id="ins-admin" required maxlength="120" autocomplete="name">
+        <label for="ins-email">Email <span class="muted small">(pour vous connecter)</span></label>
+        <input id="ins-email" type="email" required autocomplete="email" autocapitalize="off">
+        <label for="ins-tel">Téléphone <span class="muted small">(nous vous appellerons pour confirmer)</span></label>
+        <input id="ins-tel" type="tel" required autocomplete="tel" placeholder="Ex : 98 111 222">
+        <label for="ins-mdp">Mot de passe <span class="muted small">(6 caractères minimum)</span></label>
+        <input id="ins-mdp" type="password" required minlength="6" autocomplete="new-password">
+
+        <details class="ins-reseaux">
+          <summary>Pages Facebook / Instagram (facultatif)</summary>
+          <label for="ins-facebook">Facebook</label>
+          <input id="ins-facebook" type="url" placeholder="https://www.facebook.com/…">
+          <label for="ins-instagram">Instagram</label>
+          <input id="ins-instagram" type="url" placeholder="https://www.instagram.com/…">
+        </details>
+
+        <p id="inscription-error" class="error"></p>
+        <button class="btn btn-primary btn-block" type="submit">📩 Envoyer la demande d'inscription</button>
+      </form>
+      <button type="button" class="lien-retour" onclick="afficherEtape('choix')">← Retour</button>
+    </div>
+
+    <!-- 2 bis. Demande envoyée : en attente de l'appel et de l'acceptation par l'équipe Tefli -->
+    <div class="login-card hidden" id="carte-demande">
+      <div class="demande-ok" aria-hidden="true">✅</div>
+      <h2 class="carte-titre">Demande envoyée !</h2>
+      <div id="demande-texte"></div>
+      <button type="button" class="btn btn-primary btn-block" style="margin-top:18px" onclick="afficherEtape('choix')">← Retour à l'accueil</button>
+    </div>
+
+    <!-- 2 ter. Contactez-nous : nom + numéro, l'équipe Tefli rappelle et fait l'inscription (message reçu dans plateforme.html) -->
+    <div class="login-card hidden" id="carte-contact">
+      <h2 class="carte-titre">📞 Contactez-nous</h2>
+      <div id="contact-formulaire">
+        <p class="small muted">Laissez-nous votre numéro : l'équipe Tefli vous rappelle et fait l'inscription de votre jardin pour vous.</p>
+        <form id="contact-form" onsubmit="envoyerContact(event)">
+          <label for="ct-nom">Votre nom</label>
+          <input id="ct-nom" required maxlength="120" autocomplete="name" placeholder="Ex : Mme Salma Ben Ali">
+          <label for="ct-tel">Votre numéro de téléphone</label>
+          <input id="ct-tel" type="tel" required autocomplete="tel" inputmode="tel" placeholder="Ex : 98 111 222"
+            oninvalid="this.setCustomValidity('N\'oubliez pas votre numéro de téléphone 📞')" oninput="this.setCustomValidity('')">
+          <p class="rappel-tel">⚠️ <b>N'oubliez pas votre numéro de téléphone</b> : c'est grâce à lui que nous vous rappelons.</p>
+          <label for="ct-jardin">Nom du jardin d'enfants <span class="muted small">(facultatif)</span></label>
+          <input id="ct-jardin" maxlength="80">
+          <label for="ct-ville">Ville / gouvernorat <span class="muted small">(facultatif)</span></label>
+          <input id="ct-ville" maxlength="80" placeholder="Ex : Gabès">
+          <label for="ct-message">Message <span class="muted small">(facultatif)</span></label>
+          <textarea id="ct-message" maxlength="1000" rows="3" placeholder="Ex : appelez-moi plutôt l'après-midi"></textarea>
+          <p id="contact-error" class="error"></p>
+          <button class="btn btn-primary btn-block" type="submit">📩 Envoyer</button>
+        </form>
+      </div>
+      <div id="contact-merci" class="hidden">
+        <div class="demande-ok" aria-hidden="true">✅</div>
+        <p class="contact-merci-titre">Message envoyé, merci !</p>
+        <p id="contact-merci-texte"></p>
+      </div>
+      <button type="button" class="lien-retour" onclick="afficherEtape('choix')">← Retour</button>
+    </div>
+
+    <!-- 3. Connexion dans le jardin choisi -->
+    <div class="login-card hidden" id="carte-connexion">
+      <div class="jardin-tete">
+        <div class="jardin-logo" id="login-logo"></div>
+        <h1 id="login-nom" class="jardin-nom"></h1>
+        <p class="small muted" id="login-ville"></p>
+      </div>
+      <p class="slogan" id="slogan" aria-live="polite"></p>
+
+      <form id="login-form" onsubmit="login(event)">
+        <label for="login-id">Numéro de téléphone <span class="muted small">(parents)</span> ou email</label>
+        <input type="text" id="login-id" required autocomplete="username" autocapitalize="off">
+
+        <label for="login-password">Mot de passe</label>
+        <input type="password" id="login-password" required autocomplete="current-password" placeholder="••••">
+        <p class="small muted">Parents : au départ, le mot de passe est votre numéro de téléphone.</p>
+
+        <p id="login-error" class="error"></p>
+        <button class="btn btn-primary btn-block" type="submit">Se connecter</button>
+      </form>
+      <button type="button" class="lien-retour" onclick="changerJardin()">⇄ Changer de jardin d'enfants</button>
+
+      <!-- Installation sur le téléphone (bouton caché dans l'application installée) : guide en bas de l'écran -->
+      <button type="button" id="btn-installer" class="btn-installer hidden" onclick="ouvrirGuideInstall()">
+        📲 Installer l'application sur mon téléphone</button>
+
+      <!-- Contact : pages Instagram et Facebook du jardin (remplies par app.js) -->
+      <div class="contact hidden" id="login-contact"></div>
+    </div>
+    <p class="signature signature-login">Tefli · طفلي · Powered by <a href="https://www.facebook.com/share/1d9yXyNn6S/" target="_blank" rel="noopener"><strong>N&amp;H</strong></a></p>
+  </section>
+
+  <!-- ================= APPLICATION ================= -->
+  <div id="app" class="app hidden">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand" id="brand"></div>
+      <div class="role-badge" id="role-badge"></div>
+      <nav id="menu" class="menu"></nav>
+      <!-- Prochain événement et son compte à rebours (rempli par app.js) -->
+      <div id="sidebar-evenement"></div>
+      <button class="btn btn-logout" onclick="logout()">⎋ Déconnexion</button>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="burger" onclick="toggleSidebar()" aria-label="Menu">☰</button>
+        <h2 id="page-title"></h2>
+        <div class="topbar-right">
+          <button class="bell" id="bell" onclick="go('notifs')" aria-label="Notifications">
+            🔔<span id="bell-count" class="bell-count hidden"></span>
+          </button>
+          <div class="user-chip" id="user-chip"></div>
+        </div>
+      </header>
+
+      <div id="content" class="content"></div>
+      <p class="signature">Powered by <a href="https://www.facebook.com/share/1d9yXyNn6S/" target="_blank" rel="noopener"><strong>N&amp;H</strong></a></p>
+    </main>
+
+    <!-- Voile derrière le menu latéral (mobile) -->
+    <div class="overlay" id="overlay" onclick="toggleSidebar(false)"></div>
+
+    <!-- Barre d'onglets en bas (mobile) -->
+    <nav class="tabbar" id="tabbar"></nav>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="config.js"></script>
+  <script src="theme.js"></script>
+  <script src="app.js"></script>
+  <script>
+    // PWA : mise en cache hors-ligne (pas nécessaire dans l'app native Capacitor)
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.Capacitor) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>

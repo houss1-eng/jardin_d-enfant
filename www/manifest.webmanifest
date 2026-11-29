@@ -1,0 +1,17 @@
+{
+  "name": "Tefli · طفلي — jardins d'enfants",
+  "short_name": "Tefli",
+  "description": "L'application des jardins d'enfants : absences, cours du jour, travail à la maison, cantine et messages entre le jardin et les parents.",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#1d4630",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,22 @@
+# Base de données PostgreSQL du P'tit Créatif
+#   Mot de passe : fichier .env à la racine (POSTGRES_PASSWORD=..., non versionné)
+#   Démarrer : docker compose up -d
+#   Arrêter  : docker compose down        (les données sont conservées dans le volume)
+# Port 5438 sur le PC (5432, 5433, 5434, 5435, 5436 et 5437 sont déjà utilisés par d'autres projets)
+name: lepetitcreatif
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: lepetitcreatif-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lepetitcreatif
+      POSTGRES_USER: lepetitcreatif
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD dans le fichier .env}
+    ports:
+      - "5438:5432"
+    volumes:
+      - lepetitcreatif-data:/var/lib/postgresql/data
+
+volumes:
+  lepetitcreatif-data:

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tefli طفلي</string>
+    <string name="title_activity_main">Tefli طفلي</string>
+    <string name="package_name">tn.ecole.lepetitcreatif</string>
+    <string name="custom_url_scheme">tn.ecole.lepetitcreatif</string>
+</resources>
