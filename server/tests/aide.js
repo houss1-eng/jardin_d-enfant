@@ -21,6 +21,7 @@ process.env.DATABASE_SSL = 'false';
 process.env.TEFLI_TEST = '1';          // le serveur n'écoute pas de port tout seul
 process.env.JWT_SECRET = 'secret-des-tests-tefli-0123456789';
 process.env.PLATEFORME_CLE = '';
+process.env.CRON_SECRET = 'cron-secret-des-tests-0123456789';
 
 const { default: app } = await import('../index.js');
 const { pool, q, qPlateforme, dansJardin } = await import('../db.js');
@@ -43,8 +44,8 @@ export async function arreter() {
 }
 
 // Requête HTTP vers l'API : { status, data }
-export async function api(chemin, { token, method = 'GET', body } = {}) {
-  const headers = {};
+export async function api(chemin, { token, method = 'GET', body, headers: entetes = {} } = {}) {
+  const headers = { ...entetes };
   if (token) headers.Authorization = 'Bearer ' + token;
   let corps;
   if (body instanceof FormData) corps = body;
@@ -86,4 +87,8 @@ export async function connexion(code, identifiant, extra = {}) {
 }
 // Jeton d'un compte (sans passer par la connexion)
 export const jetonDe = (code, id) => jwt.sign({ id: String(id), j: code }, process.env.JWT_SECRET);
+export const notifsDe = async (code, userId, motif) => (await dansLeJardin(code, () => q(
+  `SELECT count(*)::int AS n FROM notifications WHERE pour = $1 AND texte LIKE $2`, [String(userId), motif])))[0].n;
+export const aujourdhuiTunis = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Africa/Tunis' });
 export const hier = () => new Date(Date.now() - 86400e3).toLocaleDateString('sv-SE', { timeZone: 'Africa/Tunis' });
+export const baseDeTest = () => base;

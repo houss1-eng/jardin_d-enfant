@@ -5,6 +5,7 @@
    ========================================================= */
 import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
+import { formatDinars } from './argent.js';
 
 // Couleurs de Tefli : vert + bande de couleurs ; en-tête au nom et au logo du jardin d'enfants
 const BLEU = '#2e7d32', NUIT = '#1d4630', GRIS = '#55615a', TRAIT = '#dfe9d8', FOND = '#f4f9f1';
@@ -26,8 +27,10 @@ const police = (doc, texte, gras = false) =>
   doc.font(arabe(texte) ? (gras ? 'Arabe-Gras' : 'Arabe') : (gras ? 'Helvetica-Bold' : 'Helvetica'));
 const espaceMots = texte => (arabe(texte) ? 3 : 0);
 
-// Espaces insécables du format français → espace simple (absents des polices standard)
-const net = t => String(t ?? '').replace(/[  ]/g, ' ');
+// Espaces insécables du format français → espace simple (absents des polices standard).
+// Arabe : pdfkit (fontkit) lie les lettres et affiche un texte arabe de droite à gauche ; un libellé qui mêle
+// français et arabe garde un seul mot arabe (sinon l'ordre des mots arabes n'est pas fiable).
+const net = t => String(t ?? '').replace(/[  ]/g, ' ');
 const aujourdhui = () => net(new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Tunis' }));
 
 // jardin = { nom, logo (Buffer PNG/JPEG ou null) }
@@ -104,7 +107,7 @@ function tableau(doc, colonnes, lignes, { total, couleurs } = {}) {
     cellules.forEach((c, i) => {
       police(doc, c, style.gras).fontSize(style.taille || 9)
         .fillColor(style.couleurs?.[i] || style.couleur || '#1e293b')
-        .text(net(c), x + 5, y + 6, { width: larg[i] - 10, align: colonnes[i].align || 'left', lineBreak: false, ellipsis: true,
+        .text(net(c), x + 5, y + 6, { width: larg[i] - 10, height: H - 8, align: colonnes[i].align || 'left', lineBreak: false, ellipsis: true,
           wordSpacing: espaceMots(c) });
       x += larg[i];
     });
@@ -140,6 +143,66 @@ export function pdfListeClasse(res, { classe, eleves, jardin }) {
       { titre: 'Observations', largeur: 0.16 }
     ], eleves.map((e, i) => [i + 1, e.nom, e.naissance || '—', e.tel_pere || '—', e.tel_mere || '—', '']));
   }
+  piedDePage(doc);
+  doc.end();
+}
+
+// ================= BILAN FINANCIER (Direction) =================
+// bilan : voir finance.js (montants en millimes) ; qui a payé et qui a encaissé pour chaque paiement.
+// Les opérations annulées sont listées (barrées en gris, motif) mais hors des totaux.
+export function pdfBilan(res, { bilan, nomPeriode, jardin, modes, categories }) {
+  const dt = m => formatDinars(m);
+  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const titrePeriode = bilan.periode.mois ? `${MOIS[bilan.periode.mois - 1]} ${bilan.periode.annee}` : `année ${bilan.periode.annee}`;
+  const doc = nouveauDocument(res, `bilan-${nomPeriode}.pdf`, `Bilan financier — ${titrePeriode}`, jardin, 'landscape');
+  entete(doc, 'Bilan financier', `Période : ${titrePeriode} · Montants en dinars (DT), 3 décimales`);
+  // Titre arabe à part (texte entièrement arabe : affiché de droite à gauche), aligné à droite
+  doc.font('Arabe-Gras').fontSize(16).fillColor(couleursPdf(doc).nuit)
+    .text('الحصيلة المالية', MARGE, 88, { width: doc.page.width - 2 * MARGE, align: 'right', wordSpacing: 3 });
+  doc.x = MARGE; doc.y = 130;
+
+  // Résumé
+  tableau(doc, [
+    { titre: 'Revenus · المداخيل', largeur: 0.25, align: 'right' },
+    { titre: 'Dépenses · المصاريف', largeur: 0.25, align: 'right' },
+    { titre: 'Résultat · النتيجة', largeur: 0.25, align: 'right' },
+    { titre: 'Impayés · المتخلدات', largeur: 0.25, align: 'right' }
+  ], [[dt(bilan.revenus), dt(bilan.depenses), dt(bilan.resultat), dt(bilan.impayes)]],
+  { couleurs: [[null, null, bilan.resultat < 0 ? '#c62828' : '#2e7d32', bilan.impayes ? '#c62828' : null]] });
+
+  const gris = '#94a3b8';
+  sousTitreSection(doc, `Paiements reçus (${bilan.listePaiements.filter(p => !p.annule).length})`);
+  if (bilan.listePaiements.length) {
+    tableau(doc, [
+      { titre: 'Date', largeur: 0.08 }, { titre: 'Enfant', largeur: 0.17 }, { titre: 'Classe', largeur: 0.08 },
+      { titre: 'Mois', largeur: 0.07 }, { titre: 'Montant', largeur: 0.1, align: 'right' }, { titre: 'Mode', largeur: 0.07 },
+      { titre: 'Payé par', largeur: 0.14 }, { titre: 'Encaissé par', largeur: 0.13 }, { titre: 'Annulation', largeur: 0.16 }
+    ], bilan.listePaiements.map(p => [p.date.split('-').reverse().join('/'), p.eleveNom, p.classe || '—', p.mois, dt(p.montant),
+      modes[p.mode] || p.mode, p.payePar, p.encaissePar, p.annule ? `Annulé (${p.annulePar}) : ${p.motifAnnulation}` : '']),
+    { total: ['Total', '', '', '', dt(bilan.revenus), '', '', '', ''],
+      couleurs: bilan.listePaiements.map(p => p.annule ? Array(9).fill(gris) : null) });
+  } else doc.font('Helvetica-Oblique').fontSize(10).fillColor(GRIS).text('Aucun paiement sur la période.', MARGE);
+
+  sousTitreSection(doc, `Dépenses (${bilan.listeDepenses.filter(d => !d.annule).length})`);
+  if (bilan.listeDepenses.length) {
+    tableau(doc, [
+      { titre: 'Date', largeur: 0.08 }, { titre: 'Catégorie', largeur: 0.13 }, { titre: 'Bénéficiaire', largeur: 0.17 },
+      { titre: 'Mois', largeur: 0.07 }, { titre: 'Montant', largeur: 0.1, align: 'right' }, { titre: 'Mode', largeur: 0.07 },
+      { titre: 'Saisi par', largeur: 0.14 }, { titre: 'Annulation', largeur: 0.24 }
+    ], bilan.listeDepenses.map(d => [d.date.split('-').reverse().join('/'), categories[d.categorie] || d.categorie, d.beneficiaire || d.description || '—',
+      d.mois, dt(d.montant), modes[d.mode] || d.mode, d.saisiPar, d.annule ? `Annulée (${d.annulePar}) : ${d.motifAnnulation}` : '']),
+    { total: ['Total', '', '', '', dt(bilan.depenses), '', '', ''], couleurs: bilan.listeDepenses.map(d => d.annule ? Array(8).fill(gris) : null) });
+  } else doc.font('Helvetica-Oblique').fontSize(10).fillColor(GRIS).text('Aucune dépense sur la période.', MARGE);
+
+  sousTitreSection(doc, `Impayés (${bilan.listeImpayes.length} enfant(s))`);
+  if (bilan.listeImpayes.length) {
+    tableau(doc, [
+      { titre: 'Enfant', largeur: 0.25 }, { titre: 'Classe', largeur: 0.12 }, { titre: 'Mois impayés', largeur: 0.48 },
+      { titre: 'Reste à payer', largeur: 0.15, align: 'right' }
+    ], bilan.listeImpayes.map(s => [s.nom, s.classe, s.mois.map(l => `${l.mois} (${formatDinars(l.reste, { unite: false })})`).join(', '), dt(s.totalReste)]),
+    { total: ['Total', '', '', dt(bilan.impayes)] });
+  } else doc.font('Helvetica-Oblique').fontSize(10).fillColor(GRIS).text('Aucun impayé.', MARGE);
+
   piedDePage(doc);
   doc.end();
 }

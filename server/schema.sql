@@ -326,3 +326,185 @@ CREATE INDEX IF NOT EXISTS idx_prof_classes_classe ON prof_classes(classe);
 ALTER TABLE notes_eleves ADD COLUMN IF NOT EXISTS destinataire TEXT NOT NULL DEFAULT 'parents';
 ALTER TABLE notes_eleves DROP CONSTRAINT IF EXISTS notes_eleves_destinataire_check;
 ALTER TABLE notes_eleves ADD CONSTRAINT notes_eleves_destinataire_check CHECK (destinataire IN ('parents', 'administration'));
+
+-- ================= MODULE BUS =================
+-- Bus du jardin, conduit par un compte chauffeur (créé par l'administration)
+CREATE TABLE IF NOT EXISTS bus (
+  id           SERIAL PRIMARY KEY,
+  numero       TEXT NOT NULL,
+  matricule    TEXT NOT NULL,
+  chauffeur_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  telephone    TEXT,
+  capacite     INTEGER NOT NULL CHECK (capacite BETWEEN 1 AND 100),
+  actif        BOOLEAN NOT NULL DEFAULT true,          -- false : retiré (son historique est gardé)
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bus_numero ON bus(lower(numero)) WHERE actif;
+
+-- Trajet du matin (maison → jardin) ou du soir (jardin → maison). Le jardin : position et heure
+-- (arrivée prévue le matin, départ le soir) ; les arrêts dans l'ordre (bus_arrets)
+CREATE TABLE IF NOT EXISTS bus_trajets (
+  id           SERIAL PRIMARY KEY,
+  bus_id       INTEGER NOT NULL REFERENCES bus(id),
+  sens         TEXT NOT NULL CHECK (sens IN ('matin', 'soir')),
+  nom          TEXT NOT NULL,
+  jardin_lat   DOUBLE PRECISION NOT NULL,
+  jardin_lng   DOUBLE PRECISION NOT NULL,
+  heure_jardin TIME NOT NULL,
+  actif        BOOLEAN NOT NULL DEFAULT true,          -- false : retiré (son historique est gardé)
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS bus_arrets (
+  id        SERIAL PRIMARY KEY,
+  trajet_id INTEGER NOT NULL REFERENCES bus_trajets(id) ON DELETE CASCADE,
+  ordre     INTEGER NOT NULL,
+  nom       TEXT NOT NULL,
+  lat       DOUBLE PRECISION NOT NULL,
+  lng       DOUBLE PRECISION NOT NULL,
+  heure     TIME NOT NULL,                             -- passage prévu
+  UNIQUE (trajet_id, ordre) DEFERRABLE INITIALLY DEFERRED
+);
+-- Enfant affecté à un trajet, à un arrêt (un seul trajet du matin et un seul du soir par enfant : vérifié par l'API)
+CREATE TABLE IF NOT EXISTS bus_affectations (
+  eleve_id  INTEGER NOT NULL REFERENCES eleves(id) ON DELETE CASCADE,
+  trajet_id INTEGER NOT NULL REFERENCES bus_trajets(id) ON DELETE CASCADE,
+  arret_id  INTEGER NOT NULL REFERENCES bus_arrets(id) ON DELETE CASCADE,
+  PRIMARY KEY (eleve_id, trajet_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bus_affectations_trajet ON bus_affectations(trajet_id);
+
+-- Un trajet fait un jour donné : de « Démarrer le trajet » à « Terminer le trajet »
+CREATE TABLE IF NOT EXISTS bus_courses (
+  id                SERIAL PRIMARY KEY,
+  trajet_id         INTEGER NOT NULL REFERENCES bus_trajets(id),
+  date              DATE NOT NULL,
+  chauffeur_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  demarree_le       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  terminee_le       TIMESTAMPTZ,
+  bus_vide_confirme BOOLEAN NOT NULL DEFAULT false,
+  alerte_retard_le  TIMESTAMPTZ,                       -- alerte « pas terminé 30 min après l'heure prévue » envoyée
+  arrets_passes     INTEGER[] NOT NULL DEFAULT '{}',   -- arrêts déjà desservis (heure estimée)
+  -- Dernière position (lecture rapide pour les parents) : effacée avec les positions, après 24 heures
+  derniere_lat      DOUBLE PRECISION,
+  derniere_lng      DOUBLE PRECISION,
+  derniere_position_le TIMESTAMPTZ,
+  UNIQUE (trajet_id, date)
+);
+CREATE INDEX IF NOT EXISTS idx_bus_courses_date ON bus_courses(date);
+
+-- Montée, descente, absence : historique complet (une correction ajoute une ligne, rien n'est modifié).
+-- heure = heure réelle du marquage (sur le téléphone, même hors connexion) ; uuid : un marquage renvoyé n'est compté qu'une fois
+CREATE TABLE IF NOT EXISTS bus_marquages (
+  id         SERIAL PRIMARY KEY,
+  course_id  INTEGER NOT NULL REFERENCES bus_courses(id) ON DELETE CASCADE,
+  eleve_id   INTEGER REFERENCES eleves(id) ON DELETE SET NULL,
+  statut     TEXT NOT NULL CHECK (statut IN ('monte', 'descendu', 'absent')),
+  heure      TIMESTAMPTZ NOT NULL,
+  saisi_le   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  par        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  par_nom    TEXT NOT NULL,
+  source     TEXT NOT NULL CHECK (source IN ('chauffeur', 'administration', 'parent')),
+  correction BOOLEAN NOT NULL DEFAULT false,
+  motif      TEXT,
+  uuid       UUID UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_bus_marquages_course ON bus_marquages(course_id, eleve_id, heure DESC, id DESC);
+
+-- « Mon enfant ne prend pas le bus aujourd'hui » (parent) : marqué absent pour ce trajet
+CREATE TABLE IF NOT EXISTS bus_absences_parent (
+  eleve_id   INTEGER NOT NULL REFERENCES eleves(id) ON DELETE CASCADE,
+  date       DATE NOT NULL,
+  sens       TEXT NOT NULL CHECK (sens IN ('matin', 'soir')),
+  parent_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (eleve_id, date, sens)
+);
+
+-- Positions envoyées par le téléphone du chauffeur, seulement pendant un trajet. Supprimées après 24 heures
+-- (les heures de montée et de descente restent dans bus_marquages)
+CREATE TABLE IF NOT EXISTS bus_positions (
+  id        BIGSERIAL PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES bus_courses(id) ON DELETE CASCADE,
+  lat       DOUBLE PRECISION NOT NULL,
+  lng       DOUBLE PRECISION NOT NULL,
+  precision REAL,
+  vitesse   REAL,
+  heure     TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bus_positions_heure ON bus_positions(heure);
+CREATE INDEX IF NOT EXISTS idx_bus_positions_course ON bus_positions(course_id, heure DESC);
+
+-- Notifications du bus déjà envoyées : chacune une seule fois par trajet, par enfant et par parent
+CREATE TABLE IF NOT EXISTS bus_notifications_envoyees (
+  course_id  INTEGER NOT NULL REFERENCES bus_courses(id) ON DELETE CASCADE,
+  eleve_id   INTEGER NOT NULL REFERENCES eleves(id) ON DELETE CASCADE,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type       TEXT NOT NULL,
+  envoyee_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (course_id, eleve_id, user_id, type)
+);
+-- Délai de la notification « le bus arrive dans environ X min », choisi par le parent
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bus_delai SMALLINT NOT NULL DEFAULT 10;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_bus_delai_check;
+ALTER TABLE users ADD CONSTRAINT users_bus_delai_check CHECK (bus_delai IN (5, 10, 15));
+
+-- ================= MODULE FINANCE (interface C) =================
+-- Montants en millimes (BIGINT) : 1 dinar = 1000 millimes, jamais de nombre à virgule.
+-- Rien ne se supprime : une annulation garde motif, auteur et date, et sort des totaux.
+-- Tarif mensuel d'un enfant, avec remise ; le supplément bus (réglage du jardin) s'ajoute s'il est affecté à un trajet
+CREATE TABLE IF NOT EXISTS finance_tarifs (
+  eleve_id   INTEGER PRIMARY KEY REFERENCES eleves(id) ON DELETE CASCADE,
+  mensuel    BIGINT NOT NULL CHECK (mensuel >= 0),
+  remise     BIGINT NOT NULL DEFAULT 0 CHECK (remise >= 0),
+  depuis     DATE NOT NULL,                            -- premier mois facturé (1er du mois)
+  modifie_par_nom TEXT,
+  modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (remise <= mensuel),
+  CHECK (extract(day FROM depuis) = 1)
+);
+-- Paiement d'un mois (partiel accepté) : qui a payé, qui a encaissé (le compte connecté)
+-- Nom et classe de l'enfant gardés : le paiement reste lisible même si l'enfant est retiré
+CREATE TABLE IF NOT EXISTS finance_paiements (
+  id               SERIAL PRIMARY KEY,
+  eleve_id         INTEGER REFERENCES eleves(id) ON DELETE SET NULL,
+  eleve_nom        TEXT NOT NULL,
+  eleve_classe     TEXT,
+  mois             DATE NOT NULL CHECK (extract(day FROM mois) = 1),
+  montant          BIGINT NOT NULL CHECK (montant > 0),
+  date             DATE NOT NULL,
+  mode             TEXT NOT NULL CHECK (mode IN ('especes', 'cheque', 'virement', 'autre')),
+  paye_par         TEXT NOT NULL,
+  encaisse_par     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  encaisse_par_nom TEXT NOT NULL,
+  note             TEXT,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  annule_le        TIMESTAMPTZ,
+  annule_par       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  annule_par_nom   TEXT,
+  motif_annulation TEXT,
+  CHECK ((annule_le IS NULL) = (motif_annulation IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_finance_paiements_eleve ON finance_paiements(eleve_id, mois);
+CREATE INDEX IF NOT EXISTS idx_finance_paiements_date ON finance_paiements(date);
+-- Dépenses : salaires (profs, chauffeurs), loyer, électricité, eau, carburant, autres
+CREATE TABLE IF NOT EXISTS finance_depenses (
+  id               SERIAL PRIMARY KEY,
+  categorie        TEXT NOT NULL CHECK (categorie IN ('salaire_prof', 'salaire_chauffeur', 'loyer', 'electricite', 'eau',
+                     'carburant', 'autre')),
+  beneficiaire     TEXT,
+  user_id          INTEGER REFERENCES users(id) ON DELETE SET NULL,   -- prof ou chauffeur payé
+  mois             DATE NOT NULL CHECK (extract(day FROM mois) = 1),
+  montant          BIGINT NOT NULL CHECK (montant > 0),
+  date             DATE NOT NULL,
+  mode             TEXT NOT NULL CHECK (mode IN ('especes', 'cheque', 'virement', 'autre')),
+  description      TEXT,
+  saisi_par        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  saisi_par_nom    TEXT NOT NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  annule_le        TIMESTAMPTZ,
+  annule_par       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  annule_par_nom   TEXT,
+  motif_annulation TEXT,
+  CHECK ((annule_le IS NULL) = (motif_annulation IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_finance_depenses_date ON finance_depenses(date);

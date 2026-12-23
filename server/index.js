@@ -18,9 +18,12 @@ import { q, qPlateforme, pool, contexte, dansJardin, schemaDe, CODE_VALIDE, jard
 import { initialiser } from './seed.js';
 import { trouverJardin, oublierJardin, tousLesJardins, jardinHistorique, jardinPublic, codeLibre, creerJardin, lireCouleurs,
   supprimerDemande } from './jardins.js';
-import { pdfListeClasse } from './pdf.js';
-import { configuration, compteActif, messageCompteBloque, aLeRole, roleEnseignant, notificationVisible, typesMasques,
-  droits, exigerModule, exigerRole, moduleActif, ROLE_REFUSE, MODULE_INACTIF } from './acces.js';
+import { pdfListeClasse, pdfBilan } from './pdf.js';
+import { excelBilan } from './excel.js';
+import { configuration, lireConfiguration, compteActif, messageCompteBloque, aLeRole, roleEnseignant, notificationVisible, typesMasques,
+  droits, exigerModule, exigerRole, exigerPrincipal, moduleActif, ROLE_REFUSE, MODULE_INACTIF } from './acces.js';
+import { routesBus } from './bus.js';
+import { routesFinance } from './finance.js';
 import * as push from './push.js';
 
 const CRENEAUX = ['08:00-10:00', '10:00-12:00', '14:00-16:00', '16:00-18:00'];
@@ -347,10 +350,16 @@ async function lireInscription(req) {
     logo: await lireLogo(req.file),
     couleurs: lireCouleurs(b.couleurs)   // thème de l'application, tiré du logo
   };
+  // Interfaces et modules choisis (sans choix : anciennes applications → ce qu'avaient les jardins déjà inscrits)
+  let configurationChoisie = null;
+  if (b.interfaces !== undefined) {
+    configurationChoisie = lireConfiguration(b.interfaces, b.modules);
+    exiger(!configurationChoisie.erreur, configurationChoisie.erreur);
+  }
   admin.motDePasseHache = await bcrypt.hash(password, 10);
   // Code demandé (lettres et chiffres) ou tiré du nom ; « 2 », « 3 »… ajouté s'il est déjà pris
   const code = await codeLibre(simplifier(b.code).replace(/[^a-z0-9]/g, '') || nom);
-  return { ...infos, code, admin };
+  return { ...infos, code, admin, configuration: configurationChoisie };
 }
 
 // Demande d'inscription depuis l'application : le jardin est préparé mais reste « en attente ».
@@ -453,6 +462,66 @@ app.patch('/api/jardin', auth, seul('admin'), televerserLogo, async (req, res) =
     ...(logo ? [logo.contenu, logo.type] : []), ...(couleurs === undefined ? [] : [couleurs && JSON.stringify(couleurs)])]);
   oublierJardin(req.jardin.code);
   res.json({ ok: true, jardin: jardinPublic(await trouverJardin(req.jardin.code)) });
+});
+
+// ================= PARAMÈTRES : interfaces et modules (admin principal seulement) =================
+// Désactiver masque les données (rien n'est supprimé) ; les comptes de l'interface ou du module retiré sont bloqués.
+// Retirer l'espace Direction retire aussi la Finance.
+app.patch('/api/jardin/configuration', auth, exigerPrincipal, async (req, res) => {
+  const interfaces = String(req.body.interfaces ?? '').toUpperCase();
+  let modules = [].concat(req.body.modules ?? []);
+  if (interfaces !== 'C') modules = modules.filter(m => m !== 'finance');
+  const c = lireConfiguration(interfaces, modules);
+  exiger(!c.erreur, c.erreur);
+  await qPlateforme('UPDATE jardins SET interfaces = $2, modules = $3 WHERE code = $1', [req.jardin.code, c.interfaces, c.modules]);
+  oublierJardin(req.jardin.code);
+  const jardin = await trouverJardin(req.jardin.code);
+  const [n] = await q(`SELECT count(*) FILTER (WHERE role = 'prof')::int AS profs, count(*) FILTER (WHERE role = 'chauffeur')::int AS chauffeurs,
+    count(*) FILTER (WHERE role = 'direction')::int AS direction FROM users`);
+  const bloques = (c.interfaces === 'A' ? n.profs : 0) + (c.modules.includes('bus') ? 0 : n.chauffeurs) + (c.interfaces === 'C' ? 0 : n.direction);
+  res.json({ ok: true, droits: droits(jardin, req.user), bloques });
+});
+
+// ================= PROFS (interfaces B et C) : comptes créés par l'administration, avec leurs classes =================
+const exigerEspaceProfs = (req, res, next) => (['B', 'C'].includes(configuration(req.jardin).interfaces)
+  ? next() : res.status(403).json({ erreur: "L'espace Profs n'est pas activé pour votre jardin d'enfants." }));
+async function lireProf(b, nouveau) {
+  const nom = texte(b.nom, 'Nom').slice(0, 120);
+  const email = optionnel(b.email, 200)?.toLowerCase() || null;
+  exiger(!email || /^\S+@\S+\.\S+$/.test(email), 'Adresse email invalide');
+  const tel = telephone(b.telephone, 'Téléphone');
+  exiger(email || tel, 'Indiquez un email ou un numéro de téléphone (identifiant de connexion)');
+  let password = String(b.password || '').trim();
+  if (!password && nouveau) password = tel ? cleTel(tel) : '';
+  exiger(!nouveau || password, 'Choisissez un mot de passe');
+  exiger(!password || password.length >= 4, 'Le mot de passe doit contenir au moins 4 caractères');
+  const classes = [...new Set([].concat(b.classes ?? []).map(String))];
+  const connues = (await q('SELECT nom FROM classes WHERE nom = ANY($1)', [classes])).map(r => r.nom);
+  exiger(connues.length === classes.length, 'Classe inconnue');
+  return { nom, email, tel, password, classes };
+}
+const profEnDouble = e => { if (e.code === '23505') throw new Erreur(409, 'Cet email ou ce numéro est déjà utilisé par un autre prof'); throw e; };
+app.post('/api/profs', auth, equipe, exigerEspaceProfs, async (req, res) => {
+  const p = await lireProf(req.body, true);
+  const [u] = await q(`INSERT INTO users (nom, email, telephone, tel_cle, password, role) VALUES ($1, $2, $3, tel_cle($3), $4, 'prof')
+    RETURNING id`, [p.nom, p.email, p.tel, await bcrypt.hash(p.password, 10)]).catch(profEnDouble);
+  for (const c of p.classes) await q('INSERT INTO prof_classes (user_id, classe) VALUES ($1, $2)', [u.id, c]);
+  res.status(201).json({ ok: true, id: String(u.id), identifiant: p.email || p.tel, password: p.password });
+});
+app.patch('/api/profs/:id', auth, equipe, exigerEspaceProfs, async (req, res) => {
+  const id = entier(req.params.id), p = await lireProf(req.body, false);
+  const r = await q(`UPDATE users SET nom = $2, email = $3, telephone = $4, tel_cle = tel_cle($4) ${p.password ? ', password = $5' : ''}
+    WHERE id = $1 AND role = 'prof' RETURNING id`, [id, p.nom, p.email, p.tel, ...(p.password ? [await bcrypt.hash(p.password, 10)] : [])])
+    .catch(profEnDouble);
+  exiger(r.length, 'Prof introuvable', 404);
+  await q('DELETE FROM prof_classes WHERE user_id = $1', [id]);
+  for (const c of p.classes) await q('INSERT INTO prof_classes (user_id, classe) VALUES ($1, $2)', [id, c]);
+  res.json({ ok: true });
+});
+app.delete('/api/profs/:id', auth, equipe, exigerEspaceProfs, async (req, res) => {
+  const r = await q(`DELETE FROM users WHERE id = $1 AND role = 'prof' RETURNING id`, [entier(req.params.id)]);
+  exiger(r.length, 'Prof introuvable', 404);
+  res.json({ ok: true });
 });
 
 // ================= MON PROFIL (tous les rôles) =================
@@ -974,9 +1043,10 @@ async function authPdf(req, res, next) {
     return res.status(401).type('text/plain; charset=utf-8').send('Lien expiré : relancez le téléchargement depuis l\'application.');
   }
   return avecJardin(req, async () => {
-    const [u] = await q('SELECT role FROM users WHERE id = $1', [p.id]);
+    const [u] = await q('SELECT id::text AS id, nom, role, principal FROM users WHERE id = $1', [p.id]);
     if (!u || u.role !== 'admin')
       return res.status(401).type('text/plain; charset=utf-8').send('Lien expiré : relancez le téléchargement depuis l\'application.');
+    req.user = u;
     next();
   });
 }
@@ -1020,6 +1090,12 @@ app.post('/api/notifications/lire', auth, async (req, res) => {
     [req.user.role, Number(req.user.id), String(req.user.id)]);
   res.json({ ok: true });
 });
+
+// ================= MODULES BUS ET FINANCE =================
+const outils = { q, auth, exiger, Erreur, texte, entier, optionnel, telephone, notifier, parentsDesEleves, aujourdhui,
+  exigerModule, exigerRole, aLeRole, moduleActif, MES_ENFANTS, cleTel, authPdf, pdfBilan, excelBilan, enTetePdf };
+const moduleBus = routesBus(app, outils);
+routesFinance(app, outils);
 
 // ================= PROPRIÉTAIRE DE TEFLI : liste des jardins, suspension =================
 // Page www/plateforme.html. Protégé par la clé PLATEFORME_CLE (variable d'environnement) ; sans clé : désactivé.
@@ -1102,14 +1178,21 @@ app.delete('/api/plateforme/contacts/:id', cleePlateforme, async (req, res) => {
 
 // Vercel Cron (vercel.json) : ménage des notifications lues, chaque nuit. Vercel envoie
 // « Authorization: Bearer <CRON_SECRET> » (variable d'environnement CRON_SECRET du projet).
-app.get('/api/cron/menage', async (req, res) => {
+function cronAutorise(req) {
   const secret = process.env.CRON_SECRET || '';
   const h = t => createHash('sha256').update(t).digest();
-  if (secret.length < 16 || !timingSafeEqual(h('Bearer ' + secret), h(String(req.headers.authorization || '')))) {
-    return res.status(401).json({ erreur: 'Non autorisé' });
-  }
+  return secret.length >= 16 && timingSafeEqual(h('Bearer ' + secret), h(String(req.headers.authorization || '')));
+}
+app.get('/api/cron/menage', async (req, res) => {
+  if (!cronAutorise(req)) return res.status(401).json({ erreur: 'Non autorisé' });
   await menage();
   res.json({ ok: true });
+});
+// Toutes les 5 minutes (GitHub Actions, .github/workflows/bus.yml) : trajets pas terminés 30 min après l'heure prévue,
+// positions de plus de 24 heures effacées. En local : chaque minute (voir le démarrage).
+app.get('/api/cron/bus', async (req, res) => {
+  if (!cronAutorise(req)) return res.status(401).json({ erreur: 'Non autorisé' });
+  res.json({ ok: true, retards: await tacheBus() });
 });
 
 // ================= FICHIERS DE L'APPLICATION WEB =================
@@ -1132,8 +1215,20 @@ app.use((err, req, res, next) => {
 // ================= DÉMARRAGE =================
 // Ménage des notifications lues, dans chaque jardin
 async function menage() {
-  for (const j of await tousLesJardins().catch(() => []))
+  for (const j of await tousLesJardins().catch(() => [])) {
     await dansJardin(j, effacerNotificationsLues).catch(e => console.error(`⚠ Ménage des notifications (${j.code}) :`, e.message));
+    await dansJardin(j, moduleBus.effacerPositions).catch(e => console.error(`⚠ Ménage des positions (${j.code}) :`, e.message));
+  }
+}
+// Bus : alertes de retard et positions de plus de 24 heures, dans chaque jardin qui a le module
+async function tacheBus() {
+  let retards = 0;
+  for (const j of await tousLesJardins().catch(() => [])) {
+    if (!moduleActif(j, 'bus') || blocage(j)) continue;
+    await dansJardin(j, async () => { retards += await moduleBus.verifierRetards(); await moduleBus.effacerPositions(); })
+      .catch(e => console.error(`⚠ Bus (${j.code}) :`, e.message));
+  }
+  return retards;
 }
 
 // Vercel : l'application est exportée (api/index.mjs) au lieu d'écouter un port. Les tables sont mises à jour
@@ -1149,6 +1244,7 @@ if (!process.env.VERCEL && !process.env.TEFLI_TEST) {
     // Ménage : au démarrage puis toutes les heures
     menage();
     setInterval(menage, 60 * 60 * 1000);
+    setInterval(tacheBus, 60 * 1000);
     app.listen(PORT, '0.0.0.0', () => console.log(`✔ Tefli API sur http://localhost:${PORT}`));
   } catch (e) {
     console.error('✖ Impossible de démarrer :', e.message);
