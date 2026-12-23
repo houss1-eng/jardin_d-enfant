@@ -11,7 +11,7 @@ import { qPlateforme, executer, transaction, schemaDe, CODE_VALIDE, PLATEFORME, 
 const SCHEMA_SQL = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const PLATEFORME_SQL = readFileSync(new URL('./plateforme.sql', import.meta.url), 'utf8');
 
-const COLONNES = `id, code, nom, ville, telephone, email, facebook, instagram, actif, couleurs, statut,
+const COLONNES = `id, code, nom, ville, telephone, email, facebook, instagram, actif, couleurs, statut, interfaces, modules,
   to_char(created_at AT TIME ZONE 'Africa/Tunis', 'DD/MM/YYYY HH24:MI') AS "demandeLe",
   logo IS NOT NULL AS "aLogo", coalesce(extract(epoch FROM logo_maj)::bigint, 0) AS "logoVersion",
   to_char(created_at AT TIME ZONE 'Africa/Tunis', 'DD/MM/YYYY') AS "inscritLe"`;
@@ -84,20 +84,25 @@ export const mettreAJourJardin = jardin => executer(schemaDe(jardin.code), SCHEM
 // ---- Inscription d'un nouveau jardin : tout ou rien (une seule transaction) ----
 // admin = { nom, email, telephone, motDePasseHache } ; logo = { contenu, type } ou null
 // statut : 'en_attente' (demande faite depuis l'application) ou 'accepte' (ajouté par le propriétaire)
-export async function creerJardin({ code, nom, ville, telephone, email, facebook, instagram, logo, couleurs, admin, statut = 'accepte' }) {
+// configuration = { interfaces, modules } (lireConfiguration) ; absente : celle des jardins déjà inscrits
+// Le compte du directeur est l'admin principal (seul à changer les interfaces et les modules).
+export async function creerJardin({ code, nom, ville, telephone, email, facebook, instagram, logo, couleurs, admin, statut = 'accepte',
+  configuration = null }) {
   const schema = schemaDe(code);
   const id = await transaction(async c => {
     await c.query(`CREATE SCHEMA "${schema}"`);
     await c.query(`SET LOCAL search_path TO "${schema}"`);
     await c.query(SCHEMA_SQL);
-    await c.query(`INSERT INTO users (nom, email, telephone, password, role) VALUES ($1, $2, $3, $4, 'admin')`,
+    await c.query(`INSERT INTO users (nom, email, telephone, password, role, principal) VALUES ($1, $2, $3, $4, 'admin', true)`,
       [admin.nom, admin.email, admin.telephone, admin.motDePasseHache]);
     const { rows: [j] } = await c.query(`INSERT INTO plateforme.jardins
-      (code, nom, ville, telephone, email, facebook, instagram, logo, logo_type, logo_maj, couleurs, statut, decide_le)
+      (code, nom, ville, telephone, email, facebook, instagram, logo, logo_type, logo_maj, couleurs, statut, decide_le,
+       interfaces, modules)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $8::bytea IS NULL THEN NULL ELSE now() END, $10, $11,
-        CASE WHEN $11 = 'accepte' THEN now() END) RETURNING id`,
+        CASE WHEN $11 = 'accepte' THEN now() END, coalesce($12, 'A'), coalesce($13::text[], '{cours,travail,presence,declarations}'))
+      RETURNING id`,
       [code, nom, ville, telephone, email, facebook, instagram, logo?.contenu || null, logo?.type || null,
-        couleurs ? JSON.stringify(couleurs) : null, statut]);
+        couleurs ? JSON.stringify(couleurs) : null, statut, configuration?.interfaces || null, configuration?.modules || null]);
     return j.id;
   });
   oublierJardin(code);

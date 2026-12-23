@@ -22,19 +22,18 @@ CREATE TABLE IF NOT EXISTS fichiers (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Comptes : administration (email), parents (numéro de téléphone)
+-- Comptes : administration et direction (email), parents et chauffeurs (numéro de téléphone), profs (l'un ou l'autre).
+-- Un compte dont l'interface ou le module a été retiré par le directeur est bloqué (403), jamais supprimé.
 CREATE TABLE IF NOT EXISTS users (
   id         SERIAL PRIMARY KEY,
   nom        TEXT NOT NULL,
-  email      TEXT UNIQUE,                              -- administration
+  email      TEXT UNIQUE,                              -- administration, direction, profs
   telephone  TEXT,
-  tel_cle    TEXT,                                     -- parents : identifiant de connexion
+  tel_cle    TEXT,                                     -- parents, chauffeurs, profs : identifiant de connexion
   password   TEXT NOT NULL,                            -- haché avec bcrypt
-  role       TEXT NOT NULL CHECK (role IN ('admin', 'parent')),
+  role       TEXT NOT NULL,
   photo_id   UUID REFERENCES fichiers(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK (role = 'parent' OR email IS NOT NULL),
-  CHECK (role <> 'parent' OR tel_cle IS NOT NULL)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_parent_tel ON users(tel_cle) WHERE role = 'parent';
 
@@ -197,11 +196,16 @@ CREATE TABLE IF NOT EXISTS parametres (
 );
 
 -- ================= MISE À JOUR DES ANCIENNES BASES =================
--- Plus d'espace Direction : ses comptes deviennent des comptes Administration (même email, même mot de passe)
-UPDATE users SET role = 'admin' WHERE role = 'direction';
-ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'parent'));
-DELETE FROM notifications WHERE pour = 'direction';
+-- Une seule fois (première version de Tefli) : les comptes de l'ancien espace Direction deviennent des comptes
+-- Administration. Le rôle « direction » existe de nouveau depuis les interfaces (voir plus bas) : plus jamais rejoué.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM parametres WHERE cle = 'ancienne_direction_vers_admin') THEN
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    UPDATE users SET role = 'admin' WHERE role = 'direction';
+    DELETE FROM notifications WHERE pour = 'direction';
+    INSERT INTO parametres (cle, valeur) VALUES ('ancienne_direction_vers_admin', 'true');
+  END IF;
+END $$;
 ALTER TABLE reclamations DROP COLUMN IF EXISTS destinataires;
 DROP TABLE IF EXISTS reunions;
 -- Plus de WhatsApp : file d'envoi, session et réglages supprimés
@@ -283,3 +287,42 @@ ALTER TABLE cantine_semaines ADD COLUMN IF NOT EXISTS lundi DATE,
 UPDATE cantine_semaines SET lundi = date_trunc('week', created_at AT TIME ZONE 'Africa/Tunis')::date WHERE lundi IS NULL;
 -- Cantine : plus d'inscription « à l'année » ; le parent réserve les jours (table cantine_reservations)
 DROP TABLE IF EXISTS cantine_inscriptions;
+
+-- ================= INTERFACES ET MODULES (choisis par le directeur) =================
+-- Rôles : admin, parent, prof (interfaces B et C), direction (C), chauffeur (module Bus).
+-- Les anciennes contraintes sans nom (users_check, users_check1) sont remplacées par des contraintes nommées.
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_check;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_check1;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'parent', 'prof', 'direction', 'chauffeur'));
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_email_requis;
+ALTER TABLE users ADD CONSTRAINT users_email_requis CHECK (role NOT IN ('admin', 'direction') OR email IS NOT NULL);
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_tel_requis;
+ALTER TABLE users ADD CONSTRAINT users_tel_requis CHECK (role NOT IN ('parent', 'chauffeur') OR tel_cle IS NOT NULL);
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_identifiant_requis;
+ALTER TABLE users ADD CONSTRAINT users_identifiant_requis CHECK (email IS NOT NULL OR tel_cle IS NOT NULL);
+-- Un numéro = un compte par rôle (un parent peut aussi être prof ou chauffeur avec le même numéro)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_equipe_tel ON users(role, tel_cle) WHERE role IN ('prof', 'chauffeur') AND tel_cle IS NOT NULL;
+
+-- Admin principal : le compte créé à l'inscription. Lui seul change les interfaces et les modules (« Paramètres ») ;
+-- avec l'interface C, il a aussi l'espace Direction. Un seul par jardin, jamais supprimé.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS principal BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_principal_admin;
+ALTER TABLE users ADD CONSTRAINT users_principal_admin CHECK (NOT principal OR role = 'admin');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_principal ON users((true)) WHERE principal;
+-- Jardins existants (ou principal absent) : le compte Administration le plus ancien
+UPDATE users SET principal = true
+  WHERE id = (SELECT min(id) FROM users WHERE role = 'admin') AND NOT EXISTS (SELECT 1 FROM users WHERE principal);
+
+-- Classes d'un prof : il publie, fait l'appel et envoie des déclarations seulement pour elles
+CREATE TABLE IF NOT EXISTS prof_classes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  classe  TEXT NOT NULL REFERENCES classes(nom) ON UPDATE CASCADE ON DELETE CASCADE,
+  PRIMARY KEY (user_id, classe)
+);
+CREATE INDEX IF NOT EXISTS idx_prof_classes_classe ON prof_classes(classe);
+
+-- Déclaration sur un élève : aux parents (comme avant) ou à l'administration (envoyée par un prof)
+ALTER TABLE notes_eleves ADD COLUMN IF NOT EXISTS destinataire TEXT NOT NULL DEFAULT 'parents';
+ALTER TABLE notes_eleves DROP CONSTRAINT IF EXISTS notes_eleves_destinataire_check;
+ALTER TABLE notes_eleves ADD CONSTRAINT notes_eleves_destinataire_check CHECK (destinataire IN ('parents', 'administration'));

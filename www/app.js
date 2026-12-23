@@ -79,6 +79,12 @@ async function api(chemin, { method = 'GET', body, libre = false } = {}) {
   const data = await res.json().catch(() => ({}));
   if (!libre && session !== sessionNo) return jamais();   // déconnecté entre-temps
   if (res.status === 401 && token) { deconnecter(); throw new Error(data.erreur || 'Session expirée'); }
+  // Compte bloqué (interface ou module retiré par le directeur) : déconnecté, avec le message
+  if (res.status === 403 && data.bloque && token) {
+    deconnecter();
+    $('login-error').textContent = data.erreur;
+    throw new Error(data.erreur);
+  }
   if (!res.ok) throw new Error(data.erreur || 'Erreur ' + res.status);
   return data;
 }

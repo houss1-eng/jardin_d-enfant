@@ -30,6 +30,22 @@ ALTER TABLE plateforme.jardins ADD COLUMN IF NOT EXISTS statut TEXT NOT NULL DEF
   CHECK (statut IN ('en_attente', 'accepte', 'refuse'));
 ALTER TABLE plateforme.jardins ADD COLUMN IF NOT EXISTS decide_le TIMESTAMPTZ;
 
+-- Interfaces et modules choisis par le directeur (inscription, puis « Paramètres ») : l'application n'affiche
+-- que ceux-là et le serveur refuse (403) tout ce qui n'est pas activé.
+--   interfaces : 'A' = Administration + Parents ; 'B' = + Profs ; 'C' = + Profs + Direction
+--   modules    : cours, travail, bus, presence, declarations, finance (finance seulement avec 'C')
+-- Jardins déjà inscrits : 'A' avec ce qu'ils utilisaient (cours, travail, présence, déclarations) ; bus et finance désactivés.
+ALTER TABLE plateforme.jardins ADD COLUMN IF NOT EXISTS interfaces TEXT NOT NULL DEFAULT 'A';
+ALTER TABLE plateforme.jardins ADD COLUMN IF NOT EXISTS modules TEXT[] NOT NULL DEFAULT '{cours,travail,presence,declarations}';
+ALTER TABLE plateforme.jardins DROP CONSTRAINT IF EXISTS jardins_interfaces_check;
+ALTER TABLE plateforme.jardins ADD CONSTRAINT jardins_interfaces_check CHECK (interfaces IN ('A', 'B', 'C'));
+ALTER TABLE plateforme.jardins DROP CONSTRAINT IF EXISTS jardins_modules_check;
+ALTER TABLE plateforme.jardins ADD CONSTRAINT jardins_modules_check
+  CHECK (modules <@ ARRAY['cours', 'travail', 'bus', 'presence', 'declarations', 'finance']::text[]);
+-- Finance : uniquement avec l'espace Direction
+ALTER TABLE plateforme.jardins DROP CONSTRAINT IF EXISTS jardins_finance_check;
+ALTER TABLE plateforme.jardins ADD CONSTRAINT jardins_finance_check CHECK (interfaces = 'C' OR NOT ('finance' = ANY(modules)));
+
 -- Réglages communs (clé → valeur JSON) : clés des notifications Web Push, jardin de l'ancienne version…
 CREATE TABLE IF NOT EXISTS plateforme.parametres (
   cle    TEXT PRIMARY KEY,

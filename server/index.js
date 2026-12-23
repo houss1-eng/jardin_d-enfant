@@ -2,7 +2,8 @@
    Tefli – API (Express + PostgreSQL) – plateforme pour les jardins d'enfants
    Chaque jardin d'enfants s'inscrit (nom, logo, premier administrateur) et a sa propre base
    (schéma PostgreSQL « j_<code> ») : ses données ne sont jamais mélangées avec celles des autres.
-   Espaces dans chaque jardin : Administration, Parents.
+   Espaces dans chaque jardin : Administration, Parents, et selon les interfaces choisies Profs, Direction,
+   Chauffeur (module Bus). Ce qui n'est pas activé est refusé (403) : voir acces.js.
    Sert aussi l'application web (dossier ../www)
    ========================================================= */
 import './env.js';
@@ -13,11 +14,13 @@ import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
-import { q, qPlateforme, pool, contexte, dansJardin, schemaDe, CODE_VALIDE } from './db.js';
+import { q, qPlateforme, pool, contexte, dansJardin, schemaDe, CODE_VALIDE, jardinActuel } from './db.js';
 import { initialiser } from './seed.js';
 import { trouverJardin, oublierJardin, tousLesJardins, jardinHistorique, jardinPublic, codeLibre, creerJardin, lireCouleurs,
   supprimerDemande } from './jardins.js';
 import { pdfListeClasse } from './pdf.js';
+import { configuration, compteActif, messageCompteBloque, aLeRole, roleEnseignant, notificationVisible, typesMasques,
+  droits, exigerModule, exigerRole, moduleActif, ROLE_REFUSE, MODULE_INACTIF } from './acces.js';
 import * as push from './push.js';
 
 const CRENEAUX = ['08:00-10:00', '10:00-12:00', '14:00-16:00', '16:00-18:00'];
@@ -31,7 +34,7 @@ function ouvertureAppel(creneau) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 const heureTunis = () => new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Tunis', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const ROLES = { admin: 'Administration', parent: 'Parent' };
+const ROLES = { admin: 'Administration', parent: 'Parent', prof: 'Prof', direction: 'Direction', chauffeur: 'Chauffeur' };
 const TYPES_PUBLICATION = { cours: 'Cours du jour', travail: 'Travail à la maison' };
 // Sans JWT_SECRET, clé aléatoire : sûre, mais les sessions sont perdues à chaque redémarrage
 const SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
@@ -40,7 +43,7 @@ const DATE_FR = col => `to_char(${col} AT TIME ZONE 'Africa/Tunis', 'DD/MM/YYYY 
 
 // ================= REQUÊTES DE LECTURE (colonnes au format attendu par l'app) =================
 const SQL = {
-  users: `SELECT id::text AS id, nom, email, telephone, role, photo_id::text AS "photoId" FROM users`,
+  users: `SELECT id::text AS id, nom, email, telephone, role, principal, photo_id::text AS "photoId" FROM users`,
   // Comptes parents avec la liste de leurs enfants (même numéro que le père ou la mère)
   parents: `SELECT u.id::text AS id, u.nom, u.telephone, u.photo_id::text AS "photoId",
               (SELECT coalesce(json_agg(e.id::text ORDER BY e.nom), '[]') FROM eleves e
@@ -70,7 +73,7 @@ const SQL = {
                  LEFT JOIN eleves e ON e.id = r.eleve_id LEFT JOIN fichiers f ON f.id = r.piece_id`,
   notesEleves: `SELECT n.id::text AS id, n.eleve_id::text AS "eleveId", e.nom AS "eleveNom", e.classe AS "eleveClasse",
                   n.type, n.sujet, n.message, n.piece_id::text AS "pieceId", f.type AS "pieceType", f.nom AS "pieceNom",
-                  u.nom AS "creePar", ${DATE_FR('n.created_at')} AS date
+                  n.destinataire, u.nom AS "creePar", ${DATE_FR('n.created_at')} AS date
                 FROM notes_eleves n JOIN eleves e ON e.id = n.eleve_id
                 LEFT JOIN fichiers f ON f.id = n.piece_id LEFT JOIN users u ON u.id = n.cree_par`,
   cantineReservations: `SELECT c.eleve_id::text AS "eleveId", c.jour, u.nom AS "parentNom", u.telephone AS "parentTel",
@@ -104,9 +107,10 @@ function cleTel(t) {
 const motDePasseParent = tel => cleTel(tel);
 
 // « pour » : un rôle, un identifiant d'utilisateur, ou une liste des deux
+// Une notification d'un module désactivé n'est pas envoyée (ni enregistrée, ni poussée sur le téléphone)
 async function notifier(pour, type, message) {
   const liste = [...new Set([].concat(pour).map(String))];
-  if (!liste.length) return;
+  if (!liste.length || !notificationVisible(jardinActuel(), type)) return;
   await q('INSERT INTO notifications (pour, type, texte) SELECT unnest($1::text[]), $2, $3', [liste, type, message]);
   // Barre de notifications du téléphone : en arrière-plan, sans ralentir la réponse
   push.pousser(liste, type, message).catch(e => console.error('Push :', e.message));
@@ -127,6 +131,17 @@ function telephone(v, nom, obligatoire = false) {
   return t;
 }
 const classeExiste = async nom => (await q('SELECT 1 FROM classes WHERE nom = $1', [nom])).length > 0;
+
+// ----- Profs : leurs classes -----
+const classesDuProf = async id => (await q('SELECT classe FROM prof_classes WHERE user_id = $1 ORDER BY classe', [id])).map(r => r.classe);
+const profDeClasse = async (id, classe) => (await q('SELECT 1 FROM prof_classes WHERE user_id = $1 AND classe = $2', [id, classe])).length > 0;
+// Cours, travail à la maison et appel : les profs pour leurs classes (interfaces B et C), sinon l'administration
+async function exigerEnseignant(req, classe) {
+  const role = roleEnseignant(req.jardin);
+  exiger(aLeRole(req.jardin, req.user, role), role === 'prof' && req.user.role === 'admin'
+    ? "Avec l'espace Profs, ce sont les profs qui publient les cours et font l'appel de leurs classes." : ROLE_REFUSE, 403);
+  if (role === 'prof') exiger(await profDeClasse(req.user.id, classe), "Cette classe n'est pas l'une des vôtres.", 403);
+}
 
 // ================= FICHIERS (photos / PDF, 4 Mo max) =================
 // Vercel refuse les requêtes de plus de 4,5 Mo : un fichier fait 4 Mo au maximum (l'application vérifie
@@ -225,15 +240,16 @@ async function auth(req, res, next) {
   if (blocage(jardin)) return res.status(401).json({ erreur: blocage(jardin) });
   req.jardin = jardin;
   return avecJardin(req, async () => {
-    const [u] = await q(`SELECT id::text AS id, nom, email, telephone, role, photo_id::text AS "photoId", tel_cle AS "telCle"
+    const [u] = await q(`SELECT id::text AS id, nom, email, telephone, role, principal, photo_id::text AS "photoId", tel_cle AS "telCle"
       FROM users WHERE id = $1`, [id]);
     if (!u) return res.status(401).json({ erreur: "Ce compte n'existe plus." });
+    // Interface ou module retiré par le directeur : compte bloqué (gardé, pas supprimé)
+    if (!compteActif(jardin, u)) return res.status(403).json({ erreur: messageCompteBloque(u), bloque: true });
     req.user = u;
     next();
   });
 }
-const seul = (...roles) => (req, res, next) =>
-  roles.includes(req.user.role) ? next() : res.status(403).json({ erreur: 'Action non autorisée pour votre rôle.' });
+const seul = (...roles) => exigerRole(...roles);
 const equipe = seul('admin');
 
 // Trop d'essais de mot de passe : pause de 15 minutes (par identifiant)
@@ -375,7 +391,9 @@ app.post('/api/contact', async (req, res) => {
 });
 
 // ================= CONNEXION (dans un jardin) =================
-// Administration : email ; parents : numéro de téléphone
+// Administration, direction (et profs qui en ont un) : email ; parents, chauffeurs, profs : numéro de téléphone.
+// Un même numéro peut avoir plusieurs comptes (parent qui est aussi prof) : si le mot de passe convient à plusieurs,
+// la réponse est { choix: [...] } et l'application renvoie la connexion avec « compte » (l'identifiant choisi).
 app.post('/api/login', async (req, res) => {
   const jardin = await jardinDemande(req.body.jardin);
   await dansJardin(jardin, async () => {
@@ -384,25 +402,40 @@ app.post('/api/login', async (req, res) => {
     const [{ cle: cleIdent }] = await q('SELECT coalesce(tel_cle($1), lower($1)) AS cle', [ident]);
     const cle = jardin.code + ':' + cleIdent;   // essais comptés par jardin
     verifierEssais(cle);
-    const [u] = parEmail
-      ? await q(`SELECT id::text AS id, password FROM users WHERE lower(email) = lower($1) AND role <> 'parent'`, [ident])
-      : await q(`SELECT id::text AS id, password FROM users WHERE role = 'parent' AND tel_cle = tel_cle($1)`, [ident]);
-    // Parent : le numéro tapé avec des espaces ou l'indicatif (« +216 20 100 200 ») vaut « 20100200 »
+    const comptes = parEmail
+      ? await q(`SELECT id::text AS id, nom, role, principal, password FROM users WHERE lower(email) = lower($1) AND role <> 'parent'`, [ident])
+      : await q(`SELECT id::text AS id, nom, role, principal, password FROM users
+          WHERE role IN ('parent', 'prof', 'chauffeur') AND tel_cle = tel_cle($1) ORDER BY role = 'parent' DESC, id`, [ident]);
+    // Le numéro tapé avec des espaces ou l'indicatif (« +216 20 100 200 ») vaut « 20100200 »
     const mdp = String(req.body.password || '');
     const essaisMdp = [mdp, ...(!parEmail && cleTel(mdp) && cleTel(mdp) !== mdp ? [cleTel(mdp)] : [])];
-    let bon = false;
-    for (const m of essaisMdp) if (u && !bon) bon = await bcrypt.compare(m, u.password);
-    if (!bon) {
+    const bons = [];
+    for (const u of comptes) {
+      for (const m of essaisMdp) if (await bcrypt.compare(m, u.password)) { bons.push(u); break; }
+    }
+    if (!bons.length) {
       echec(cle);
       throw new Erreur(401, parEmail ? 'Email ou mot de passe incorrect.' : 'Numéro de téléphone ou mot de passe incorrect.');
     }
     essais.delete(cle);
-    const [user] = await q(`${SQL.users} WHERE id = $1`, [u.id]);
-    res.json({ token: jeton(user, jardin), user, jardin: jardinPublic(jardin) });
+    // Comptes dont l'interface ou le module a été retiré : bloqués
+    const actifs = bons.filter(u => compteActif(jardin, u));
+    exiger(actifs.length, messageCompteBloque(bons[0]), 403);
+    const choisi = req.body.compte ? actifs.find(u => u.id === String(req.body.compte)) : actifs.length === 1 ? actifs[0] : null;
+    if (!choisi) {
+      exiger(!req.body.compte, 'Compte introuvable', 404);
+      return res.json({ choix: actifs.map(u => ({ id: u.id, nom: u.nom, role: u.role, espace: ROLES[u.role] })) });
+    }
+    const [user] = await q(`${SQL.users} WHERE id = $1`, [choisi.id]);
+    res.json({ token: jeton(user, jardin), user, jardin: jardinPublic(jardin), droits: droits(jardin, user) });
   });
 });
 
-app.get('/api/me', auth, (req, res) => { const { telCle, ...u } = req.user; res.json({ user: u, jardin: jardinPublic(req.jardin) }); });
+// Compte connecté, son jardin, et ce qu'il peut voir (interfaces, modules, espaces, droits)
+app.get('/api/me', auth, (req, res) => {
+  const { telCle, ...u } = req.user;
+  res.json({ user: u, jardin: jardinPublic(req.jardin), droits: droits(req.jardin, req.user) });
+});
 
 // ================= MON JARDIN (Administration) : nom, logo, contacts =================
 app.patch('/api/jardin', auth, seul('admin'), televerserLogo, async (req, res) => {
@@ -448,29 +481,37 @@ app.delete('/api/profil/photo', auth, async (req, res) => {
 });
 
 // ----- Toutes les données visibles par l'utilisateur connecté -----
-app.get('/api/data', auth, async (req, res) => {
-  const u = req.user;
+// Seulement les modules activés : un module désactivé ne renvoie rien (données gardées dans la base, masquées).
+// Chauffeur : rien ici (il n'a accès qu'à ses trajets, module Bus).
+app.get('/api/data', auth, exigerRole('admin', 'parent', 'prof'), async (req, res) => {
+  const u = req.user, j = req.jardin;
+  const actif = m => moduleActif(j, m);
+  const rien = Promise.resolve([]);
+  // Types de publications visibles (cours, travail) : [] si les deux modules sont désactivés
+  const typesPub = ['cours', 'travail'].filter(actif);
   const notifications = q(`
     SELECT n.id::text AS id, n.type, n.texte, ${DATE_FR('n.created_at')} AS date,
            EXISTS (SELECT 1 FROM notifications_lues l WHERE l.notification_id = n.id AND l.user_id = $2::int) AS lu
-    FROM notifications n WHERE (n.pour = $1 OR n.pour = $3)
+    FROM notifications n WHERE (n.pour = $1 OR n.pour = $3) AND NOT (n.type = ANY($4::text[]))
       AND NOT EXISTS (SELECT 1 FROM notifications_lues l             -- lue par lui depuis plus de 3 jours : effacée
         WHERE l.notification_id = n.id AND l.user_id = $2::int AND l.lu_at < ${LUE_DEPUIS})
-    ORDER BY n.created_at DESC, n.id DESC LIMIT 100`, [u.role, Number(u.id), String(u.id)]);
+    ORDER BY n.created_at DESC, n.id DESC LIMIT 100`, [u.role, Number(u.id), String(u.id), typesMasques(j)]);
   const classes = q(`SELECT c.nom, (SELECT count(*) FROM eleves e WHERE e.classe = c.nom)::int AS eleves
     FROM classes c ORDER BY c.nom`);
   const evenements = q(`${SQL.evenements} ORDER BY e.date DESC, e.heure DESC LIMIT 100`);
-  const constantes = { creneaux: CRENEAUX, journee: JOURNEE };
+  const constantes = { creneaux: CRENEAUX, journee: JOURNEE, droits: droits(j, u) };
 
   if (u.role === 'parent') {
     const enfants = await q(`${SQL.eleves} WHERE ${MES_ENFANTS} ORDER BY date_naissance NULLS LAST, nom`, [u.telCle]);
     const ids = enfants.map(e => Number(e.id)), cls = [...new Set(enfants.map(e => e.classe))];
     const [emplois, absences, publications, reclamations, notesEleves, cantineReservations, cantineMenus, n, c, ev] = await Promise.all([
       q(`${SQL.emplois} WHERE em.classe = ANY($1)`, [cls]),
-      q(`${SQL.absences} WHERE a.eleve_id = ANY($1::int[]) ORDER BY a.date DESC LIMIT 500`, [ids]),
-      q(`${SQL.publications} WHERE p.classe = ANY($1) ORDER BY p.date DESC, p.id DESC LIMIT 300`, [cls]),
-      q(`${SQL.reclamations} WHERE r.parent_id = $1 ORDER BY r.created_at DESC`, [u.id]),
-      q(`${SQL.notesEleves} WHERE n.eleve_id = ANY($1::int[]) ORDER BY n.created_at DESC LIMIT 200`, [ids]),
+      actif('presence') ? q(`${SQL.absences} WHERE a.eleve_id = ANY($1::int[]) ORDER BY a.date DESC LIMIT 500`, [ids]) : rien,
+      q(`${SQL.publications} WHERE p.classe = ANY($1) AND p.type = ANY($2) ORDER BY p.date DESC, p.id DESC LIMIT 300`, [cls, typesPub]),
+      actif('declarations') ? q(`${SQL.reclamations} WHERE r.parent_id = $1 ORDER BY r.created_at DESC`, [u.id]) : rien,
+      // Déclarations envoyées à l'administration par un prof : jamais montrées aux parents
+      actif('declarations') ? q(`${SQL.notesEleves} WHERE n.eleve_id = ANY($1::int[]) AND n.destinataire = 'parents'
+        ORDER BY n.created_at DESC LIMIT 200`, [ids]) : rien,
       q(`${SQL.cantineReservations} WHERE c.eleve_id = ANY($1::int[]) AND c.jour >= ${AUJOURDHUI} - 7 ORDER BY c.jour`, [ids]),
       q(`${SQL.cantineMenus}`),
       notifications, classes, evenements
@@ -480,23 +521,41 @@ app.get('/api/data', auth, async (req, res) => {
       classes: c.filter(x => cls.includes(x.nom)), evenements: ev, ...constantes });
   }
 
-  // Administration : toute l'école
+  if (u.role === 'prof') {
+    // Ses classes seulement : élèves (sans les numéros des parents), cours, appels, ses déclarations
+    const cls = await classesDuProf(u.id);
+    const [eleves, emplois, absences, publications, notesEleves, n, c, ev] = await Promise.all([
+      q(`SELECT id::text AS id, nom, classe, to_char(date_naissance, 'YYYY-MM-DD') AS "dateNaissance", infos,
+           photo_id::text AS "photoId" FROM eleves WHERE classe = ANY($1) ORDER BY nom`, [cls]),
+      q(`${SQL.emplois} WHERE em.classe = ANY($1)`, [cls]),
+      actif('presence') ? q(`${SQL.absences} WHERE a.classe = ANY($1) AND a.date >= CURRENT_DATE - 120
+        ORDER BY a.date DESC, a.id DESC LIMIT 3000`, [cls]) : rien,
+      q(`${SQL.publications} WHERE p.classe = ANY($1) AND p.type = ANY($2) ORDER BY p.date DESC, p.id DESC LIMIT 300`, [cls, typesPub]),
+      actif('declarations') ? q(`${SQL.notesEleves} WHERE n.cree_par = $1 ORDER BY n.created_at DESC LIMIT 300`, [u.id]) : rien,
+      notifications, classes, evenements
+    ]);
+    return res.json({ eleves, emplois, absences, publications, notesEleves, notifications: n,
+      classes: c.filter(x => cls.includes(x.nom)), mesClasses: cls, evenements: ev, ...constantes });
+  }
+
+  // Administration : toute l'école (modules activés seulement)
   const [users, parents, eleves, emplois, absences, publications, reclamations, notesEleves,
-    cantineReservations, cantineMenus, n, c, ev] = await Promise.all([
+    cantineReservations, cantineMenus, profClasses, n, c, ev] = await Promise.all([
     q(`${SQL.users} WHERE role <> 'parent' ORDER BY nom`),
     q(`${SQL.parents} ORDER BY u.nom`),
     q(`${SQL.eleves} ORDER BY nom`),
     q(`${SQL.emplois} ORDER BY em.classe`),
-    q(`${SQL.absences} WHERE a.date >= CURRENT_DATE - 120 ORDER BY a.date DESC, a.id DESC LIMIT 3000`),
-    q(`${SQL.publications} ORDER BY p.date DESC, p.id DESC LIMIT 300`),
-    q(`${SQL.reclamations} ORDER BY r.created_at DESC LIMIT 300`),
-    q(`${SQL.notesEleves} ORDER BY n.created_at DESC LIMIT 300`),
+    actif('presence') ? q(`${SQL.absences} WHERE a.date >= CURRENT_DATE - 120 ORDER BY a.date DESC, a.id DESC LIMIT 3000`) : rien,
+    q(`${SQL.publications} WHERE p.type = ANY($1) ORDER BY p.date DESC, p.id DESC LIMIT 300`, [typesPub]),
+    actif('declarations') ? q(`${SQL.reclamations} ORDER BY r.created_at DESC LIMIT 300`) : rien,
+    actif('declarations') ? q(`${SQL.notesEleves} ORDER BY n.created_at DESC LIMIT 300`) : rien,
     q(`${SQL.cantineReservations} WHERE c.jour >= ${AUJOURDHUI} - 7 ORDER BY c.jour LIMIT 5000`),
     q(`${SQL.cantineMenus}`),
+    q(`SELECT user_id::text AS "userId", classe FROM prof_classes ORDER BY classe`),
     notifications, classes, evenements
   ]);
   res.json({ users, parents, eleves, emplois, absences, publications, reclamations, notesEleves,
-    cantineReservations, cantineMenus, notifications: n, classes: c, evenements: ev, ...constantes });
+    cantineReservations, cantineMenus, profClasses, notifications: n, classes: c, evenements: ev, ...constantes });
 });
 
 // ================= CLASSES (« Classe A »…) =================
@@ -560,8 +619,9 @@ app.patch('/api/users/:id', auth, equipe, async (req, res) => {
 app.delete('/api/users/:id', auth, equipe, async (req, res) => {
   const id = entier(req.params.id);
   exiger(String(id) !== req.user.id, 'Vous ne pouvez pas supprimer votre propre compte.');
-  const [u] = await q('SELECT role FROM users WHERE id = $1', [id]);
+  const [u] = await q('SELECT role, principal FROM users WHERE id = $1', [id]);
   exiger(u, 'Compte introuvable', 404);
+  exiger(!u.principal, "Le compte de l'administrateur principal ne peut pas être supprimé.", 403);
   await q('DELETE FROM users WHERE id = $1', [id]);
   await nettoyerFichiers();
   res.json({ ok: true });
@@ -665,10 +725,12 @@ app.delete('/api/emplois/:classe', auth, equipe, async (req, res) => {
   res.json({ ok: true });
 });
 
-// ================= APPEL (Administration) → absences dans l'Espace Parents =================
+// ================= APPEL (module Présence) → absences dans l'Espace Parents =================
+// Fait par l'administration, ou par les profs pour leurs classes quand l'espace Profs existe.
 // L'appel peut être refait : la liste envoyée remplace la précédente (élève décoché = présent)
-app.post('/api/appel', auth, equipe, async (req, res) => {
+app.post('/api/appel', auth, exigerModule('presence'), exigerRole('admin', 'prof'), async (req, res) => {
   const classe = texte(req.body.classe, 'Classe');
+  await exigerEnseignant(req, classe);
   const date = dateValide(req.body.date);
   const creneau = texte(req.body.creneau, 'Séance');
   exiger(creneau === JOURNEE || CRENEAUX.includes(creneau), 'Séance invalide');
@@ -702,12 +764,15 @@ function jourLong(date) {
   return new Date(date + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 }
 
-// ================= COURS DU JOUR ET TRAVAIL À LA MAISON (Administration → parents de la classe) =================
+// ================= COURS DU JOUR ET TRAVAIL À LA MAISON (modules Cours, Travail → parents de la classe) =================
+// Publiés par l'administration, ou par les profs pour leurs classes quand l'espace Profs existe.
 // Formulaire multipart : champs + jusqu'à 8 photos (pages du cahier prises avec le téléphone) ou PDF
-app.post('/api/publications', auth, equipe, televerserPhotos, async (req, res) => {
+app.post('/api/publications', auth, exigerRole('admin', 'prof'), televerserPhotos, async (req, res) => {
   const type = req.body.type;
   exiger(TYPES_PUBLICATION[type], 'Type invalide');
+  exiger(moduleActif(req.jardin, type), MODULE_INACTIF, 403);
   const classe = texte(req.body.classe, 'Classe');
+  await exigerEnseignant(req, classe);
   exiger(await classeExiste(classe), 'Classe inconnue');
   const matiere = texte(req.body.matiere, 'Matière').slice(0, 80);
   // Cours du jour : toujours la date du jour ; travail à la maison : à faire pour demain au plus tôt
@@ -729,7 +794,12 @@ app.post('/api/publications', auth, equipe, televerserPhotos, async (req, res) =
   res.status(201).json({ ok: true, parents: parents.length });
 });
 
-app.delete('/api/publications/:id', auth, equipe, async (req, res) => {
+// Supprimée par l'administration (toujours), ou par un prof pour ses classes
+app.delete('/api/publications/:id', auth, exigerRole('admin', 'prof'), async (req, res) => {
+  const [p] = await q('SELECT type, classe FROM publications WHERE id = $1', [entier(req.params.id)]);
+  exiger(p, 'Publication introuvable', 404);
+  exiger(moduleActif(req.jardin, p.type), MODULE_INACTIF, 403);
+  if (req.user.role === 'prof') exiger(await profDeClasse(req.user.id, p.classe), "Cette classe n'est pas l'une des vôtres.", 403);
   await q('DELETE FROM publications WHERE id = $1', [entier(req.params.id)]);
   await nettoyerFichiers();
   res.json({ ok: true });
@@ -828,7 +898,7 @@ app.delete('/api/cantine/menus', auth, equipe, async (req, res) => {
 
 // ================= RÉCLAMATIONS : Espace Parents ↔ administration =================
 // Message du parent, avec pièce jointe optionnelle (photo d'un certificat, PDF…)
-app.post('/api/reclamations', auth, seul('parent'), televerser, async (req, res) => {
+app.post('/api/reclamations', auth, exigerModule('declarations'), seul('parent'), televerser, async (req, res) => {
   const type = texte(req.body.type, 'Type').slice(0, 60), sujet = texte(req.body.sujet, 'Sujet').slice(0, 200);
   const message = texte(req.body.message, 'Message').slice(0, 2000);
   // L'enfant concerné doit être l'un des siens
@@ -844,7 +914,7 @@ app.post('/api/reclamations', auth, seul('parent'), televerser, async (req, res)
 });
 
 // Traitée, avec une réponse optionnelle qui s'affiche dans l'Espace Parents
-app.patch('/api/reclamations/:id/traiter', auth, equipe, async (req, res) => {
+app.patch('/api/reclamations/:id/traiter', auth, exigerModule('declarations'), equipe, async (req, res) => {
   const reponse = optionnel(req.body.reponse, 2000);
   const [r] = await q(`UPDATE reclamations SET statut = 'Traitée', traitee_par = $2, reponse = coalesce($3, reponse)
     WHERE id = $1 RETURNING parent_id, sujet`, [entier(req.params.id), ROLES.admin, reponse]);
@@ -855,23 +925,33 @@ app.patch('/api/reclamations/:id/traiter', auth, equipe, async (req, res) => {
   res.json({ ok: true });
 });
 
-// ================= NOTES DE L'ÉCOLE : administration → parents d'un élève =================
-// Note sur un élève (comportement, santé, félicitations…), avec pièce jointe optionnelle : seuls ses parents la reçoivent
-app.post('/api/notes-eleves', auth, equipe, televerser, async (req, res) => {
+// ================= DÉCLARATIONS (module Déclarations) : sur un élève, aux parents ou à l'administration =================
+// Note sur un élève (comportement, santé, félicitations…), avec pièce jointe optionnelle.
+// Administration → ses parents. Prof (élèves de ses classes) → ses parents, ou l'administration (destinataire).
+app.post('/api/notes-eleves', auth, exigerModule('declarations'), exigerRole('admin', 'prof'), televerser, async (req, res) => {
   const [eleve] = await q('SELECT id, nom, classe FROM eleves WHERE id = $1', [entier(req.body.eleveId)]);
   exiger(eleve, 'Élève introuvable', 404);
+  const prof = req.user.role === 'prof';
+  if (prof) exiger(await profDeClasse(req.user.id, eleve.classe), "Cet élève n'est pas dans l'une de vos classes.", 403);
+  const destinataire = prof && req.body.destinataire === 'administration' ? 'administration' : 'parents';
   const type = texte(req.body.type, 'Type').slice(0, 60), sujet = texte(req.body.sujet, 'Sujet').slice(0, 200);
   const message = texte(req.body.message, 'Message').slice(0, 2000);
   const pieceId = await enregistrerFichier(req.file);
-  await q('INSERT INTO notes_eleves (eleve_id, type, sujet, message, piece_id, cree_par) VALUES ($1,$2,$3,$4,$5,$6)',
-    [eleve.id, type, sujet, message, pieceId, req.user.id]);
+  await q('INSERT INTO notes_eleves (eleve_id, type, sujet, message, piece_id, cree_par, destinataire) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    [eleve.id, type, sujet, message, pieceId, req.user.id, destinataire]);
+  if (destinataire === 'administration') {
+    await notifier('admin', 'note', `📒 ${type} de ${req.user.nom} — ${eleve.nom} (${eleve.classe}) : « ${sujet} »${pieceId ? ' 📎' : ''}`);
+    return res.status(201).json({ ok: true, parents: 0 });
+  }
   const parents = await parentsDesEleves([eleve.id]);
   await notifier(parents, 'note', `📒 ${type} — ${eleve.nom} : « ${sujet} »${pieceId ? ' 📎' : ''}`);
   res.status(201).json({ ok: true, parents: parents.length });
 });
 
-app.delete('/api/notes-eleves/:id', auth, equipe, async (req, res) => {
-  const [n] = await q('DELETE FROM notes_eleves WHERE id = $1 RETURNING id', [entier(req.params.id)]);
+// Supprimée par l'administration, ou par le prof qui l'a écrite
+app.delete('/api/notes-eleves/:id', auth, exigerModule('declarations'), exigerRole('admin', 'prof'), async (req, res) => {
+  const [n] = await q(`DELETE FROM notes_eleves WHERE id = $1 AND ($2 OR cree_par = $3) RETURNING id`,
+    [entier(req.params.id), req.user.role === 'admin', Number(req.user.id)]);
   exiger(n, 'Note introuvable', 404);
   await nettoyerFichiers();
   res.json({ ok: true });
@@ -967,9 +1047,9 @@ app.get('/api/plateforme/jardins', cleePlateforme, async (req, res) => {
   for (const j of await tousLesJardins()) {
     const [n] = await dansJardin(j, () => q(`SELECT (SELECT count(*) FROM eleves)::int AS eleves,
       (SELECT count(*) FROM users WHERE role = 'parent')::int AS parents,
-      (SELECT nom FROM users WHERE role = 'admin' ORDER BY id LIMIT 1) AS directeur`)).catch(() => [{}]);
+      (SELECT nom FROM users WHERE role = 'admin' ORDER BY principal DESC, id LIMIT 1) AS directeur`)).catch(() => [{}]);
     jardins.push({ ...jardinPublic(j), email: j.email, actif: j.actif, statut: j.statut,
-      inscritLe: j.inscritLe, demandeLe: j.demandeLe, ...n });
+      inscritLe: j.inscritLe, demandeLe: j.demandeLe, ...configuration(j), ...n });
   }
   res.json({ jardins });
 });
@@ -1060,7 +1140,7 @@ async function menage() {
 // au déploiement (« node server/seed.js », vercel.json) et le ménage est lancé chaque nuit par Vercel Cron.
 export default app;
 
-if (!process.env.VERCEL) {
+if (!process.env.VERCEL && !process.env.TEFLI_TEST) {
   const PORT = Number(process.env.PORT) || 3000;
   try {
     const jardins = await initialiser();
