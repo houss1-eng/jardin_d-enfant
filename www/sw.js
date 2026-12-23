@@ -1,7 +1,8 @@
 /* Service worker : l'application fonctionne hors-ligne une fois ouverte une première fois */
-const CACHE = 'tefli-v20';
+const CACHE = 'tefli-v21';
 const FICHIERS = [
-  './', './index.html', './style.css', './config.js', './theme.js', './app.js', './manifest.webmanifest',
+  './', './index.html', './style.css', './config.js', './theme.js', './i18n.js', './app.js', './modules.js', './manifest.webmanifest',
+  './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './img/tefli-logo.png', './fonts/nunito.woff2', './fonts/baloo2.woff2',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'
 ];

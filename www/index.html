@@ -12,6 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -354,6 +355,10 @@
         <input id="ins-code" maxlength="30" pattern="[a-zA-Z0-9]{3,30}" autocapitalize="off" placeholder="lespetitslions"
           oninput="this.dataset.touche = '1'">
 
+        <p class="ins-section">Espaces et modules de votre application</p>
+        <p class="small muted">Vous pourrez les changer plus tard dans « Paramètres ».</p>
+        <div id="ins-config"></div>
+
         <p class="ins-section">Compte du directeur / de la directrice</p>
         <label for="ins-admin">Votre nom</label>
         <input id="ins-admin" required maxlength="120" autocomplete="name">
@@ -464,6 +469,7 @@
         <button class="burger" onclick="toggleSidebar()" aria-label="Menu">☰</button>
         <h2 id="page-title"></h2>
         <div class="topbar-right">
+          <button class="btn-langue" id="btn-langue" onclick="changerLangue()" aria-label="Langue / اللغة">ع</button>
           <button class="bell" id="bell" onclick="go('notifs')" aria-label="Notifications">
             🔔<span id="bell-count" class="bell-count hidden"></span>
           </button>
@@ -486,7 +492,10 @@
 
   <script src="config.js"></script>
   <script src="theme.js"></script>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="modules.js"></script>
   <script>
     // PWA : mise en cache hors-ligne (pas nécessaire dans l'app native Capacitor)
     if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.Capacitor) {

@@ -19,8 +19,8 @@ function ouvertureAppel(creneau) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 const heureTunis = () => new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Tunis', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const ROLES = { admin: 'Administration', parent: 'Parents' };
-const ICONES = { absence: '📋', reclamation: '📩', emploi: '🗓️', evenement: '🎉', cours: '📚', travail: '📝', enfant: '🧒', cantine: '🍽️', note: '📒' };
+const ROLES = { admin: 'Administration', parent: 'Parents', prof: 'Profs', direction: 'Direction', chauffeur: 'Chauffeur' };
+const ICONES = { absence: '📋', reclamation: '📩', emploi: '🗓️', evenement: '🎉', cours: '📚', travail: '📝', enfant: '🧒', cantine: '🍽️', note: '📒', bus: '🚌', finance: '💰' };
 const PUBLICATIONS = {
   cours: { titre: 'Cours du jour', icone: '📚', vide: 'Aucun cours envoyé.' },
   travail: { titre: 'Travail à la maison', icone: '📝', vide: 'Aucun travail à la maison.' }
@@ -90,8 +90,16 @@ async function api(chemin, { method = 'GET', body, libre = false } = {}) {
 }
 // Recharge toutes les données visibles par l'utilisateur, puis réaffiche la page
 async function recharger() {
-  DB = { ...VIDE, ...(await api('/data')) };
+  DB = await lireDonnees();
   rafraichir();
+}
+// Données de l'utilisateur. Chauffeur : seulement ses trajets (module Bus), pas de /data
+let droitsSession = null;
+async function lireDonnees() {
+  if (user && user.role === 'chauffeur') return { ...VIDE, droits: droitsSession };
+  const d = { ...VIDE, ...(await api('/data')) };
+  droitsSession = d.droits || droitsSession;
+  return d;
 }
 // Exécute une action serveur : message de succès + rechargement, ou message d'erreur
 async function action(promesse, messageOk) {
@@ -292,8 +300,11 @@ async function lireNotifsOuvertes() {
 // Page ouverte quand on touche une notification (dans la liste ou dans la barre du téléphone)
 const PAGE_NOTIF = {
   parent: { cantine: 'cantineParent', absence: 'absencesParent', cours: 'coursParent', travail: 'travailParent',
-    emploi: 'emploiParent', evenement: 'evenements', reclamation: 'messages', note: 'messages', enfant: 'dashboard' },
-  admin: { cantine: 'cantine', absence: 'appel', reclamation: 'reclamations', note: 'reclamations', evenement: 'evenements', cours: 'cours', travail: 'travail' }
+    emploi: 'emploiParent', evenement: 'evenements', reclamation: 'messages', note: 'messages', enfant: 'dashboard', bus: 'busParent',
+    finance: 'financeParent' },
+  admin: { cantine: 'cantine', absence: 'appel', reclamation: 'reclamations', note: 'reclamations', evenement: 'evenements', cours: 'cours',
+    travail: 'travail', bus: 'bus', finance: 'finance' },
+  prof: { absence: 'appel', note: 'reclamations', evenement: 'evenements', cours: 'cours', travail: 'travail' }
 };
 function ouvrirDepuisNotif(type, texte = '') {
   const page = user && (PAGE_NOTIF[user.role] || {})[type];
@@ -391,8 +402,16 @@ async function login(e) {
   $('login-error').textContent = '';
   try {
     const r = await api('/login', { method: 'POST',
-      body: { jardin: jardin && jardin.code, identifiant: val('login-id'), password: $('login-password').value } });
+      body: { jardin: jardin && jardin.code, identifiant: val('login-id'), password: $('login-password').value, compte: compteChoisi } });
+    compteChoisi = undefined;
+    // Même numéro pour plusieurs comptes (parent et prof…) : choisir l'espace
+    if (r.choix) {
+      $('login-error').innerHTML = `<span class="choix-compte">Se connecter comme :
+        ${r.choix.map(c => `<button type="button" class="btn btn-light btn-sm" onclick="choisirCompte('${c.id}')">${esc(c.nom)} · ${esc(t(c.espace || ROLES[c.role]))}</button>`).join(' ')}</span>`;
+      return;
+    }
     token = r.token;
+    droitsSession = r.droits || null;
     stocker(CLE_JETON, token);
     stocker(ANCIENNE_CLE_JETON, null);
     if (r.jardin) choisirJardin(r.jardin);
@@ -405,9 +424,12 @@ async function login(e) {
     bouton.textContent = 'Se connecter';
   }
 }
+let compteChoisi;
+function choisirCompte(id) { compteChoisi = id; $('login-form').requestSubmit ? $('login-form').requestSubmit() : login({ preventDefault() {}, submitter: null }); }
 async function ouvrirSession(u) {
   user = u;
-  DB = { ...VIDE, ...(await api('/data')) };
+  espace = null;
+  DB = await lireDonnees();
   enfantActif = null;
   $('login-page').classList.add('hidden');
   $('landing').classList.add('hidden');
@@ -417,7 +439,7 @@ async function ouvrirSession(u) {
   $('brand').innerHTML = `${logoJardin(jardin, jardin && jardin.logo ? '' : 'jl')}
     <div><div class="brand-nom">${esc(jardin ? jardin.nom : 'Tefli')}</div><small>TEFLI · طفلي</small></div>`;
   construireMenu();
-  go('dashboard');
+  go(premierePage());
   ouvrirLienNotif();
   activerPushAuto();
 }
@@ -431,6 +453,7 @@ async function reprendreSession() {
   for (let essai = 1; ; essai++) {
     try {
       const r = await api('/me');
+      droitsSession = r.droits || null;
       if (r.jardin) choisirJardin(r.jardin);
       await ouvrirSession(r.user);
       $('login-error').textContent = '';
@@ -449,8 +472,13 @@ function deconnecter() {
   requetesEnCours.forEach(c => c.abort());
   requetesEnCours.clear();
   desactiverPush();
+  if (typeof arreterGps === 'function') arreterGps();
+  clearInterval(minuteriePage);
+  minuteriePage = null;
   user = null;
   token = null;
+  droitsSession = null;
+  espace = null;
   DB = { ...VIDE };
   enfantActif = null;
   photosPub = [];
@@ -661,6 +689,9 @@ async function inscrireJardin(e) {
   const logo = logoChoisi['ins-logo-apercu'];
   if (logo) form.append('logo', logo, logo.name || 'logo.jpg');
   if (couleursChoisies.ins) form.append('couleurs', JSON.stringify(couleursChoisies.ins));
+  const config = lireChoixConfig('ins');
+  form.append('interfaces', config.interfaces);
+  form.append('modules', JSON.stringify(config.modules));
   const bouton = e.submitter || $('inscription-form').querySelector('button[type=submit]');
   bouton.disabled = true;
   bouton.textContent = '⏳ Envoi de la demande…';
@@ -674,6 +705,7 @@ async function inscrireJardin(e) {
     delete couleursChoisies.ins;
     dessinerTheme('ins');
     $('ins-logo-apercu').innerHTML = '<span>📷<br>Photo / logo</span>';
+    preparerInscription();
     // Demande en attente : le propriétaire appelle le directeur, puis accepte (ou non)
     $('demande-texte').innerHTML = `<p>Merci ! La demande d'inscription de <b>${esc(d.nom)}</b> est bien arrivée.</p>
       <p style="margin-top:10px">📞 L'équipe Tefli va vous appeler au <b>${esc(d.telephone)}</b> pour la confirmer.</p>
@@ -756,27 +788,15 @@ const MENU_EQUIPE = [
   ['evenements', '🎉', 'Événements'],
   ['reclamations', '📩', 'Réclamations']
 ];
-const MENUS = {
-  admin: [...MENU_EQUIPE, ['notifs', '🔔', 'Notifications'], ['profil', '👤', 'Mon profil']],
-  parent: [
-    ['dashboard', '🏠', 'Mes enfants'],
-    ['coursParent', '📚', 'Cours du jour'],
-    ['travailParent', '📝', 'Travail à la maison'],
-    ['absencesParent', '📋', 'Absences'],
-    ['cantineParent', '🍽️', 'Cantine'],
-    ['emploiParent', '🗓️', 'Emploi du temps'],
-    ['evenements', '🎉', 'Événements'],
-    ['messages', '✉️', 'Réclamations'],
-    ['notifs', '🔔', 'Notifications'],
-    ['profil', '👤', 'Mon profil']
-  ]
-};
+// Menus : menuCourant() (modules.js), selon le rôle, l'espace, les interfaces et les modules du jardin
 
 // Libellés courts pour la barre d'onglets mobile
 const ONGLET_COURT = {
   dashboard: 'Accueil', appel: 'Appel', cours: 'Cours', travail: 'Travail', eleves: 'Élèves', parents: 'Parents',
   coursParent: 'Cours', travailParent: 'Travail', absencesParent: 'Absences', emploiParent: 'Emploi',
-  notifs: 'Notifs', evenements: 'Événements', messages: 'Messages', profil: 'Profil', cantine: 'Cantine', cantineParent: 'Cantine'
+  notifs: 'Notifs', evenements: 'Événements', messages: 'Messages', profil: 'Profil', cantine: 'Cantine', cantineParent: 'Cantine',
+  busParent: 'Bus', financeParent: 'Paiements', finance: 'Caisse', bus: 'Bus', reclamations: 'Messages', chauffeur: 'Trajets',
+  direction: 'Accueil', parametres: 'Paramètres', profs: 'Profs', depenses: 'Dépenses'
 };
 
 // Liste des classes (dans l'ordre de la page « Classes »)
@@ -793,25 +813,27 @@ function avatar(u, classe = 'avatar') {
 }
 
 function construireMenu() {
-  $('menu').innerHTML = MENUS[user.role].map(([k, ic, t]) =>
-    `<a href="#" data-page="${k}" onclick="go('${k}');return false;"><span>${ic}</span>${t}</a>`).join('');
-  $('role-badge').textContent = 'Espace ' + ROLES[user.role];
+  const items = menuCourant();
+  $('menu').innerHTML = items.map(([k, ic, txt]) =>
+    `<a href="#" data-page="${k}" onclick="go('${k}');return false;"><span>${ic}</span>${esc(t(txt))}</a>`).join('');
+  $('role-badge').innerHTML = esc(t('Espace ' + NOM_ESPACE[espaceActuel()])) + boutonEspace();
+  $('bell').classList.toggle('hidden', user.role === 'chauffeur');
   // Un appui sur l'avatar ouvre « Mon profil »
   $('user-chip').innerHTML = `<a href="#" class="chip-lien" onclick="go('profil');return false;" title="Mon profil">
     ${avatar(user)}<span>${esc(user.nom)}</span></a>`;
 
   // Barre d'onglets mobile : 5 onglets max, sinon 4 + "Plus" (ouvre le menu complet)
-  const items = MENUS[user.role];
-  const onglets = items.length <= 5 ? items : items.slice(0, 4);
-  $('tabbar').innerHTML = onglets.map(([k, ic, t]) =>
-    `<a href="#" data-page="${k}" onclick="go('${k}');return false;"><span class="tab-ico">${ic}</span><span class="tab-lbl">${ONGLET_COURT[k] || t}</span></a>`).join('')
-    + (items.length > 5 ? `<a href="#" onclick="toggleSidebar(true);return false;"><span class="tab-ico">☰</span><span class="tab-lbl">Plus</span></a>` : '');
+  const premiers = items.length <= 5 ? items : items.slice(0, 4);
+  $('tabbar').innerHTML = premiers.map(([k, ic, txt]) =>
+    `<a href="#" data-page="${k}" onclick="go('${k}');return false;"><span class="tab-ico">${ic}</span><span class="tab-lbl">${esc(t(ONGLET_COURT[k] || txt))}</span></a>`).join('')
+    + (items.length > 5 ? `<a href="#" onclick="toggleSidebar(true);return false;"><span class="tab-ico">☰</span><span class="tab-lbl">${t('Plus')}</span></a>` : '');
 }
 
 function go(page) {
-  const item = MENUS[user.role].find(m => m[0] === page);
+  const item = menuCourant().find(m => m[0] === page);
   if (!item) return;
   const arrivee = page !== pageActuelle;
+  if (arrivee) entrerPage(page);
   if (page !== 'profil' && 'mj' in couleursChoisies) {
     delete couleursChoisies.mj;
     delete logoChoisi['mj-logo-apercu'];
@@ -821,7 +843,7 @@ function go(page) {
   if (arrivee && page === 'notifs' && nonLues()) lireNotifsOuvertes();
   else if (arrivee) synchroniser(page);
   pageActuelle = page;
-  $('page-title').innerHTML = `<span class="titre-ico" aria-hidden="true">${item[1]}</span>${esc(item[2])}`;
+  $('page-title').innerHTML = `<span class="titre-ico" aria-hidden="true">${item[1]}</span>${esc(t(item[2]))}`;
   document.querySelectorAll('#menu a, #tabbar a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $('content').innerHTML = VUES[page]();
   majSidebarEvenement();
@@ -834,9 +856,9 @@ function rafraichir() { if (user) go(pageActuelle); }
 // Récupère en arrière-plan les nouveautés (absences, cours, notifications…)
 // et réaffiche la page seulement si quelque chose a changé
 async function synchroniser(page) {
-  if (!token) return;
+  if (!token || !user || user.role === 'chauffeur') return;
   try {
-    const d = { ...VIDE, ...(await api('/data')) };
+    const d = await lireDonnees();
     if (JSON.stringify(d) === JSON.stringify(DB)) return;
     DB = d;
     // Formulaire en cours de saisie (photos choisies…) : on ne l'efface pas
@@ -846,7 +868,7 @@ async function synchroniser(page) {
 }
 // Vérifie les nouvelles notifications chaque minute (sans toucher aux formulaires en cours)
 setInterval(async () => {
-  if (!token || !user || document.hidden) return;
+  if (!token || !user || document.hidden || user.role === 'chauffeur') return;
   try { DB.notifications = (await api('/data')).notifications; majCloche(); } catch (e) { /* ignore */ }
 }, 60000);
 function toggleSidebar(ouvrir) {
@@ -1761,7 +1783,8 @@ function vuePublications(type) {
   if (!pub.dateTravail || pub.dateTravail < demain()) pub.dateTravail = demain();
   const matieres = matieresClasse(pub.classe);
   const liste = DB.publications.filter(p => p.type === type && (!pub.filtreClasse || p.classe === pub.filtreClasse));
-  return carte(`${t.icone} Envoyer ${type === 'cours' ? 'le cours du jour' : 'un travail à la maison'}`, `
+  const publie = Boolean(droits().publier[type]);
+  return (!publie ? '' : carte(`${t.icone} Envoyer ${type === 'cours' ? 'le cours du jour' : 'un travail à la maison'}`, `
       <p class="muted" style="margin-bottom:14px">${type === 'cours'
         ? 'Prenez en photo ce que la classe a fait aujourd\'hui (cahier, fiche, tableau…), matière par matière : les parents le voient tout de suite.'
         : 'Prenez en photo la fiche ou écrivez la consigne : les parents reçoivent une notification.'}</p>
@@ -1788,7 +1811,8 @@ function vuePublications(type) {
         <div class="field full"><label>${type === 'cours' ? 'Texte' : 'Consigne'} <span class="muted small">(optionnel si photo)</span></label>
           <textarea id="pu-desc" maxlength="2000" placeholder="${type === 'cours' ? 'Ex : La lettre « ب », comptine des couleurs…' : 'Ex : Colorier la fiche n°3 pour jeudi'}"></textarea></div>
         <div class="field full"><button class="btn btn-primary">📤 Envoyer aux parents de la classe</button></div>
-      </form>`)
+      </form>`))
+    + (publie ? '' : `<p class="avertissement">👩‍🏫 Avec l'espace Profs, ce sont les profs qui envoient ${type === 'cours' ? 'les cours' : 'le travail à la maison'} de leurs classes.</p>`)
     + carte(`${t.icone} ${t.titre} envoyés (${liste.length})`, `
       <div class="filtres"><select onchange="pub.filtreClasse=this.value;rafraichir()">
         <option value="">Toutes les classes</option>${optionsClasses(pub.filtreClasse)}</select></div>
@@ -1947,13 +1971,16 @@ async function envoyerNoteEleve(e) {
   const form = new FormData(), p = pieces['ne-piece'];
   for (const [cle, id] of [['eleveId', 'ne-eleve'], ['type', 'ne-type'], ['sujet', 'ne-sujet'], ['message', 'ne-message']])
     form.append(cle, val(id));
+  if ($('ne-dest')) form.append('destinataire', val('ne-dest'));
   if (p) form.append('fichier', p, p.name);
   const r = await envoyerFormulaire(e, '/notes-eleves', form);
   if (!r) return;
   delete pieces['ne-piece'];
   reclam.eleve = '';
   rafraichir();
-  toast(r.parents ? `✔ Note envoyée aux parents (${r.parents} compte(s))` : "Note enregistrée, mais cet élève n'a pas encore de compte parent", r.parents ? 'ok' : 'err');
+  toast(r.administration ? "✔ Déclaration envoyée à l'administration"
+    : r.parents ? `✔ Note envoyée aux parents (${r.parents} compte(s))` : "Note enregistrée, mais cet élève n'a pas encore de compte parent",
+    r.parents || r.administration ? 'ok' : 'err');
 }
 function supprimerNoteEleve(id) {
   if (!confirm('Supprimer cette note ? Les parents ne la verront plus.')) return;
@@ -1964,7 +1991,8 @@ function noteAuxParents(eleveId) { reclam.onglet = 'notes'; reclam.eleve = eleve
 function carteNote(n, gestion) {
   return `<div class="item note-ecole">
       <div class="item-head"><strong>${esc(n.sujet)}</strong>${badgeNote(n.type)}</div>
-      <p class="small muted">${gestion ? 'Pour les parents de' : 'Concernant'} <b>${esc(n.eleveNom)}</b> (${esc(n.eleveClasse)})</p>
+      <p class="small muted">${n.destinataire === 'administration' ? "👩‍🏫 Pour l'administration, concernant"
+        : gestion ? 'Pour les parents de' : 'Concernant'} <b>${esc(n.eleveNom)}</b> (${esc(n.eleveClasse)})</p>
       <p class="pub-texte">${esc(n.message)}</p>
       ${lienPiece(n)}
       <p class="small muted">${gestion ? 'Envoyée' : 'Reçue'} le ${esc(n.date)}${n.creePar ? ` · ${esc(n.creePar)}` : ''}</p>
@@ -2340,28 +2368,30 @@ const VUES = {
 
   dashboard() {
     if (user.role === 'parent') return VUES.accueilParent();
+    if (user.role === 'prof') return accueilProf();
     const j = aujourdhui();
     const absJour = DB.absences.filter(a => a.date === j);
     const enAttente = DB.reclamations.filter(x => x.statut !== 'Traitée').length;
-    const stats = [['🧒', 'Élèves', DB.eleves.length], ['🏫', 'Classes', DB.classes.length],
-      ['📋', "Absents aujourd'hui", new Set(absJour.map(a => a.eleveId)).size], ['💌', 'Messages des parents en attente', enAttente],
-      ['🍽️', "Repas à la cantine aujourd'hui", DB.cantineReservations.filter(r => r.jour === j).length]];
+    const stats = [['🧒', t('Élèves'), DB.eleves.length], ['🏫', t('Classes'), DB.classes.length],
+      mod('presence') && ['📋', t("Absents aujourd'hui"), new Set(absJour.map(a => a.eleveId)).size],
+      mod('declarations') && ['💌', t('Messages des parents en attente'), enAttente],
+      ['🍽️', t("Repas à la cantine aujourd'hui"), DB.cantineReservations.filter(r => r.jour === j).length]].filter(Boolean);
     // Appel du jour : classes déjà faites / à faire
     const appelFait = new Set(DB.absences.filter(a => a.date === j).map(a => a.classe));
     const coursJour = DB.publications.filter(p => p.date === j && p.type === 'cours');
     const prochains = evenementsAVenir().slice(0, 2);
-    return bandeauAccueil(`Bienvenue dans votre espace ${ROLES[user.role]}.`) + `
+    return bandeauAccueil(`${t('Bienvenue dans votre espace')} ${t(ROLES[user.role])}.`) + `
       <div class="stats">${stats.map(([ic, l, v]) => `<div class="stat"><span class="stat-ico" aria-hidden="true">${ic}</span>
         <span class="stat-val">${esc(v)}</span><span class="stat-lbl">${l}</span></div>`).join('')}</div>
-      ${carte(`📋 Aujourd'hui`, `<div class="jour-classes">${DB.classes.map(c => {
+      ${carte(`📋 ${t("Aujourd'hui")}`, `<div class="jour-classes">${DB.classes.map(c => {
         const nbCours = coursJour.filter(p => p.classe === c.nom).length;
         const nbAbs = new Set(absJour.filter(a => a.classe === c.nom).map(a => a.eleveId)).size;
-        return `<div class="classe-puce" role="button" tabindex="0" onclick="appel.classe='${esc(c.nom)}';appel.cle='';go('appel')">
-          <div><strong>${esc(c.nom)}</strong><span class="small muted">${c.eleves} élève(s)
-            ${appelFait.has(c.nom) ? ` · <span class="ko-texte">${nbAbs} absent(s)</span>` : ''} · ${nbCours} cours envoyé(s)</span></div>
-          <span class="badge ${nbCours ? 'badge-ok' : 'badge-wait'}">${nbCours ? '📚 ✔' : '📚 à envoyer'}</span></div>`;
+        return `<div class="classe-puce" ${mod('presence') ? `role="button" tabindex="0" onclick="appel.classe='${esc(c.nom)}';appel.cle='';go('appel')"` : ''}>
+          <div><strong>${esc(c.nom)}</strong><span class="small muted">${c.eleves} ${t('élève(s)')}
+            ${appelFait.has(c.nom) ? ` · <span class="ko-texte">${nbAbs} absent(s)</span>` : ''}${mod('cours') ? ` · ${nbCours} cours envoyé(s)` : ''}</span></div>
+          ${mod('cours') ? `<span class="badge ${nbCours ? 'badge-ok' : 'badge-wait'}">${nbCours ? '📚 ✔' : '📚 à envoyer'}</span>` : ''}</div>`;
       }).join('') || vide('Aucune classe.')}</div>`)}
-      ${prochains.length ? carte('🎉 Prochains événements', `<div class="events-grid">${prochains.map(ev => carteEvenement(ev, false)).join('')}</div>`) : ''}`;
+      ${prochains.length ? carte('🎉 ' + t('Prochains événements'), `<div class="events-grid">${prochains.map(ev => carteEvenement(ev, false)).join('')}</div>`) : ''}`;
   },
 
   // ----- Espace Parents : accueil avec la photo de chaque enfant -----
@@ -2371,7 +2401,7 @@ const VUES = {
     return bandeauAccueil(DB.enfants.length > 1 ? `Vos ${DB.enfants.length} enfants sont ici : touchez une photo pour voir ses cours du jour.`
         : 'Touchez la photo pour voir les cours du jour de votre enfant.')
       + `<div class="enfants-grid">${DB.enfants.map(e => `
-        <button class="enfant-carte" onclick="choisirEnfant('${e.id}','coursParent')">
+        <button class="enfant-carte" onclick="choisirEnfant('${e.id}','${mod('cours') ? 'coursParent' : 'dashboard'}')">
           <span class="enfant-etoile" aria-hidden="true">⭐</span>
           ${avatar(e, 'enfant-photo')}
           <strong>${esc(e.nom)}</strong>
@@ -2380,8 +2410,8 @@ const VUES = {
           <span class="enfant-resume">${resumeJour(e)}</span>
         </button>`).join('')}</div>`
       + (etatPush() === 'default' ? cartePush() : '')
-      + (prochains.length ? carte('🎉 Prochains événements', `<div class="events-grid">${prochains.map(ev => carteEvenement(ev, false)).join('')}</div>`) : '')
-      + carte('🔔 Dernières notifications', listeNotifs(DB.notifications.slice(0, 5)));
+      + (prochains.length ? carte('🎉 ' + t('Prochains événements'), `<div class="events-grid">${prochains.map(ev => carteEvenement(ev, false)).join('')}</div>`) : '')
+      + carte('🔔 ' + t('Notifications'), listeNotifs(DB.notifications.slice(0, 5)));
   },
 
   coursParent() { return vueCoursParent(); },
@@ -2443,21 +2473,24 @@ const VUES = {
     const attente = liste.filter(r => r.statut !== 'Traitée').length;
     const onglets = [['messages', `📩 Messages des parents ${attente ? `<span class="badge badge-wait">${attente}</span>` : ''}`],
       ['notes', `📒 Notes aux parents <span class="badge badge-blue">${DB.notesEleves.length}</span>`]];
-    const barre = `<div class="onglets" role="tablist">${onglets.map(([k, t]) => `<button role="tab" aria-selected="${reclam.onglet === k}"
-      class="${reclam.onglet === k ? 'actif' : ''}" onclick="changerReclam('onglet','${k}')">${t}</button>`).join('')}</div>`;
-    if (reclam.onglet === 'notes') {
-      return barre + carte("📒 Envoyer une note aux parents d'un élève", DB.eleves.length ? `
+    const prof = user.role === 'prof';
+    const barre = prof ? '' : `<div class="onglets" role="tablist">${onglets.map(([k, txt]) => `<button role="tab" aria-selected="${reclam.onglet === k}"
+      class="${reclam.onglet === k ? 'actif' : ''}" onclick="changerReclam('onglet','${k}')">${txt}</button>`).join('')}</div>`;
+    if (prof || reclam.onglet === 'notes') {
+      return barre + carte(prof ? '📒 Envoyer une déclaration' : "📒 Envoyer une note aux parents d'un élève", DB.eleves.length ? `
         <p class="muted" style="margin-bottom:14px">Comportement, santé, félicitations… La note arrive <b>seulement</b> chez les parents
           de l'élève choisi (compte du père et de la mère), avec une notification sur leur téléphone.</p>
         <form class="grid-form" onsubmit="envoyerNoteEleve(event)">
           <div class="field"><label for="ne-eleve">Élève</label><select id="ne-eleve" required>
             <option value="">— Choisir un élève —</option>${optionsElevesParClasse(reclam.eleve)}</select></div>
           <div class="field"><label for="ne-type">Type</label><select id="ne-type">${options(TYPES_NOTE)}</select></div>
+          ${prof ? `<div class="field"><label for="ne-dest">Destinataire</label><select id="ne-dest">
+            ${options([['parents', "Les parents de l'élève"], ['administration', "L'administration"]])}</select></div>` : ''}
           <div class="field full"><label for="ne-sujet">Sujet</label><input id="ne-sujet" required maxlength="200" placeholder="Ex : Très bonne participation aujourd'hui"></div>
           <div class="field full"><label>Message</label>${boiteMessage('ne-message', 'ne-piece', 'Écrivez la note pour les parents…', 'Photo ou PDF (4 Mo max)')}</div>
-          <div class="field full"><button class="btn btn-primary">📒 Envoyer aux parents</button></div>
+          <div class="field full"><button class="btn btn-primary">📒 ${prof ? 'Envoyer' : 'Envoyer aux parents'}</button></div>
         </form>` : vide('Aucun élève. Ajoutez-en dans « Élèves ».'))
-        + carte(`Notes envoyées (${DB.notesEleves.length})`, DB.notesEleves.length
+        + carte(`${prof ? 'Déclarations envoyées' : 'Notes envoyées et déclarations des profs'} (${DB.notesEleves.length})`, DB.notesEleves.length
           ? DB.notesEleves.map(n => carteNote(n, true)).join('') : vide('Aucune note envoyée.'));
     }
     return barre + carte(`📩 Messages des parents (${liste.length}) ${attente ? `<span class="badge badge-wait">${attente} en attente</span>` : ''}`, liste.length ? liste.map(r => `
@@ -2482,6 +2515,10 @@ const VUES = {
     const j = aujourdhui();
     const absJour = DB.absences.filter(a => a.date === j);
     const ferme = appelFerme();
+    if (!droits().appel) return carte('📋 Présences', `<p class="muted">👩‍🏫 Les profs font l'appel de leurs classes.</p>
+        <div class="filtres"><select onchange="changerAppel('classe',this.value)">${optionsClasses(appel.classe)}</select></div>`)
+      + carte(`📋 Absents aujourd'hui (${absJour.length})`, tableauAbsences(absJour, { contact: true }))
+      + carte('Historique des absences', tableauAbsences(DB.absences.filter(a => a.classe === appel.classe), { contact: true }));
     setTimeout(programmerOuvertureAppel);
     return carte('✅ Faire l\'appel', `
         <p class="muted" style="margin-bottom:12px">Touchez les enfants <b>absents</b> (ils deviennent rouges), puis enregistrez :
@@ -2586,7 +2623,7 @@ const VUES = {
 
   // ----- Événements (création : administration ; tous les parents les voient) -----
   evenements() {
-    const gestion = user.role !== 'parent';
+    const gestion = user.role === 'admin';
     const aVenir = evenementsAVenir();
     const passes = DB.evenements.filter(ev => ev.date < aujourdhui());
     const grille = liste => `<div class="events-grid">${liste.map(ev => carteEvenement(ev, gestion)).join('')}</div>`;
@@ -2620,8 +2657,8 @@ const VUES = {
   // ----- Mon profil (tous) -----
   profil() {
     const details = [
-      user.role === 'parent' ? ['Téléphone (identifiant)', user.telephone] : ['Email', user.email],
-      ['Espace', ROLES[user.role]],
+      user.role === 'parent' || !user.email ? ['Téléphone (identifiant)', user.telephone] : ['Email', user.email],
+      ['Espace', t(ROLES[user.role])],
       user.role === 'parent' && ['Enfants', DB.enfants.map(e => e.nom).join(', ')]
     ].filter(Boolean);
     return carte('👤 Mon profil', `
@@ -2639,7 +2676,7 @@ const VUES = {
         <span id="profil-photo-etat" class="small muted"></span>
       </div>`)
       + (user.role === 'admin' ? carteMonJardin() : '')
-      + cartePush()
+      + (user.role === 'chauffeur' ? '' : cartePush())
       + carte('🔒 Changer le mot de passe', `
       <form class="grid-form" onsubmit="changerMotDePasse(event)">
         <div class="field full"><label>Mot de passe actuel</label>

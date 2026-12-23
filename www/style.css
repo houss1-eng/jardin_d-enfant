@@ -1642,3 +1642,101 @@ input.montant { width: 90px; padding: 7px 8px; border: 1px solid var(--border); 
 .ld-rappel-unique { max-width: 824px; margin: 26px auto 0; text-align: left; }
 .ld-rappel-unique label { font-size: 15px; }
 .ld-rappel-unique + .ld-nb { margin-top: 12px; }
+
+/* =========================================================
+   Interfaces et modules : Paramètres, Profs, Bus, Finance, arabe (RTL)
+   ========================================================= */
+.hidden.bell { display: none; }
+.btn-langue { background: var(--doux); border: none; width: 42px; height: 42px; border-radius: 50%; cursor: pointer; font: 700 17px var(--titre, inherit); color: var(--sidebar); }
+.btn-espace { display: block; width: 100%; margin-top: 8px; background: rgba(255, 247, 232, 0.14); color: var(--ivoire); border: 1px solid rgba(255, 247, 232, 0.3); font-size: 12px; padding: 6px 10px; }
+.choix-compte { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; color: var(--text); }
+
+/* Choix des interfaces et modules */
+.choix-config { text-align: start; }
+.choix-titre { font-weight: 800; margin: 14px 0 8px; color: var(--sidebar); }
+.choix-interfaces, .choix-modules { display: grid; gap: 8px; }
+.choix-modules { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.choix-carte, .choix-module { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); cursor: pointer; font-weight: 600; font-size: 14px; }
+.choix-carte input, .choix-module input { width: auto; margin: 3px 0 0; flex: none; }
+.choix-carte:has(input:checked), .choix-module:has(input:checked) { border-color: var(--primary); background: var(--primary-light); }
+.choix-module.desactive { opacity: 0.55; cursor: not-allowed; }
+.choix-note { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
+.cases { display: flex; flex-wrap: wrap; gap: 8px; }
+.case { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; font-weight: 500; }
+.case input { width: auto; }
+.case-grande { font-size: 17px; padding: 14px; margin: 10px 0; width: 100%; }
+.case-grande input { width: 24px; height: 24px; }
+
+/* Finance */
+.num { text-align: end; white-space: nowrap; }
+.finance-stats .stat-val { font-size: 20px; }
+.mois-impayes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.puce-mois { border: 1px solid var(--border); background: var(--bg); border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; color: var(--text); }
+button.puce-mois:hover { border-color: var(--primary); }
+.item.annule { opacity: 0.65; }
+.table-tarifs input { width: 100%; min-width: 80px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: var(--champ, #fff); }
+
+/* Bus : cartes */
+.carte-bus { height: 260px; border-radius: 14px; overflow: hidden; margin: 12px 0; border: 1px solid var(--border); z-index: 0; position: relative; }
+.carte-bus.grande { height: 380px; }
+.pin { background: none; border: none; }
+.pin span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 3px solid var(--primary); font-size: 16px; font-weight: 800; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
+.pin-arret span { border-color: var(--accent); color: var(--accent); font-size: 14px; }
+.pin-jardin span { border-color: var(--danger); }
+.pin-bus span { border-color: var(--success); background: #eafbe9; }
+.pin-bus.vieux span { border-color: #9ca3af; filter: grayscale(1); }
+.mode-carte { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.ligne-arret { display: grid; grid-template-columns: 30px 1fr 110px auto auto auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.ligne-arret input { padding: 8px; border: 1px solid var(--border); border-radius: 8px; font: inherit; min-width: 0; background: var(--champ, #fff); }
+.num-arret { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 800; font-size: 13px; }
+.correction { display: flex; gap: 4px; flex-wrap: wrap; }
+.correction select, .correction input { padding: 6px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; min-width: 0; }
+.statut-monte { background: #dcfce7; color: #166534; }
+.statut-descendu { background: var(--primary-light); color: var(--primary); }
+.statut-absent { background: #eceff1; color: #455a64; }
+.statut-bus { font-weight: 700; font-size: 16px; margin: 6px 0; }
+.eta { font-size: 16px; margin: 6px 0; }
+.choix-delai { display: flex; gap: 8px; }
+.historique-bus { list-style: none; padding: 0; margin: 0; font-size: 14px; }
+.historique-bus li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+
+/* Bus : écran du chauffeur (gros boutons, utilisable d'une main) */
+.btn-geant { width: 100%; font-size: 18px; padding: 16px; margin-top: 10px; }
+.bandeau-gps { padding: 12px 14px; border-radius: 12px; margin-bottom: 12px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bandeau-gps.actif { background: #dcfce7; color: #166534; }
+.bandeau-gps.inactif { background: var(--warning-light); color: #92400e; }
+.point-direct { width: 12px; height: 12px; border-radius: 50%; background: #16a34a; animation: pulse-gps 1.4s infinite; flex: none; }
+@keyframes pulse-gps { 0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6); } 70% { box-shadow: 0 0 0 10px rgba(22, 163, 74, 0); } 100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); } }
+.arret-chauffeur { border-top: 2px dashed var(--border); padding-top: 10px; margin-top: 10px; }
+.arret-chauffeur:first-child { border-top: none; margin-top: 0; }
+.arret-chauffeur.passe h4 { color: var(--muted); }
+.arret-chauffeur h4 { font-size: 17px; margin-bottom: 8px; }
+.enfant-bus { background: var(--bg); border-radius: 12px; padding: 10px; margin-bottom: 8px; }
+.enfant-bus-tete { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 16px; }
+.boutons-statut { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.btn-statut { min-height: 56px; border-radius: 12px; border: 2px solid var(--border); background: var(--card); font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; color: var(--text); }
+.btn-statut.s-monte.choisi { background: #16a34a; border-color: #16a34a; color: #fff; }
+.btn-statut.s-descendu.choisi { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-statut.s-absent.choisi { background: #607d8b; border-color: #607d8b; color: #fff; }
+.btn-statut:active { transform: scale(0.97); }
+@media (max-width: 860px) {
+  .ligne-arret { grid-template-columns: 28px 1fr 92px; }
+  .ligne-arret .btn { grid-row: 2; }
+  .carte-bus.grande { height: 300px; }
+}
+@media (prefers-reduced-motion: reduce) { .point-direct { animation: none; } }
+
+/* Arabe : de droite à gauche */
+[dir="rtl"] body { font-family: 'Noto Kufi Arabic', 'Segoe UI', Tahoma, var(--texte, sans-serif); }
+[dir="rtl"] .sidebar { left: auto; right: 0; }
+[dir="rtl"] .main { margin-left: 0; margin-right: 250px; }
+[dir="rtl"] th, [dir="rtl"] td { text-align: right; }
+[dir="rtl"] .login-card form, [dir="rtl"] .jardins-liste, [dir="rtl"] #demande-texte, [dir="rtl"] .theme-choix { text-align: right; }
+[dir="rtl"] .creds { border-left: none; border-right: 4px solid var(--success); }
+[dir="rtl"] .notif-fleche, [dir="rtl"] .matiere-chevron { margin-left: 0; margin-right: auto; }
+[dir="rtl"] .carte-bus { direction: ltr; }
+@media (max-width: 860px) {
+  [dir="rtl"] .sidebar { transform: translateX(100%); }
+  [dir="rtl"] .sidebar.open { transform: translateX(0); }
+  [dir="rtl"] .main { margin-right: 0; }
+}

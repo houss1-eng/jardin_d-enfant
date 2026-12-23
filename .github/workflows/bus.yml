@@ -1,0 +1,21 @@
+# Module Bus : toutes les 5 minutes, alerte « trajet pas terminé 30 min après l'heure prévue » et ménage des positions (> 24 h).
+# (Le cron gratuit de Vercel ne tourne qu'une fois par jour.) Secrets du dépôt à ajouter :
+#   TEFLI_URL   : adresse de l'application (ex. https://tefli.vercel.app)
+#   CRON_SECRET : la même valeur que la variable CRON_SECRET de Vercel (16 caractères minimum)
+name: Bus (alertes de retard)
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+jobs:
+  tache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Appel de /api/cron/bus
+        env:
+          TEFLI_URL: ${{ secrets.TEFLI_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$TEFLI_URL" ] || [ -z "$CRON_SECRET" ]; then echo "Secrets TEFLI_URL / CRON_SECRET absents : rien à faire."; exit 0; fi
+          curl -fsS --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$TEFLI_URL/api/cron/bus"

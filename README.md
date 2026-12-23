@@ -113,6 +113,49 @@ Pour l'App Store : compte Apple Developer (99 $/an) et un serveur en **HTTPS** (
 
 ---
 
+## Interfaces et modules (choisis à l'inscription, modifiables dans « Paramètres »)
+
+| Interfaces | Espaces |
+|---|---|
+| **A** | Administration + Parents |
+| **B** | + Profs (comptes créés par l'administration, chacun avec ses classes) |
+| **C** | + Profs + Direction (l'admin principal a aussi l'espace Direction) |
+
+Modules (cases à cocher) : Cours du jour, Travail à la maison, Bus, Présence, Déclarations, Finance.
+Cantine, emplois du temps et événements restent toujours actifs.
+
+- **Finance** : seulement avec l'interface C. Sinon grisée (« Disponible avec l'espace Direction ») et aucune donnée de paiement visible.
+- Ce qui n'est pas choisi n'apparaît nulle part (menu, accueil, notifications). Le serveur refuse aussi : module désactivé ou rôle non autorisé = **403**.
+- Seul le compte créé à l'inscription (**admin principal**) change les interfaces et les modules.
+- Désactiver masque les données sans les supprimer. Retirer la Direction retire la Finance. Les comptes d'une interface ou d'un module retiré sont **bloqués**, pas supprimés.
+- Jardins déjà inscrits : interface A, avec cours, travail, présence et déclarations ; Bus et Finance désactivés.
+
+### Module Bus
+- **Administration** : bus (numéro, matricule, chauffeur, téléphone, capacité), trajets matin/soir avec les arrêts posés sur la carte et leurs heures, affectation des enfants (alerte si la capacité est dépassée), suivi en direct, corrections avec motif (auteur et heure gardés).
+- **Chauffeur** (connexion par téléphone) : ses trajets seulement. « Démarrer le trajet », gros boutons Monté / Descendu / Absent par arrêt, marquages gardés sur le téléphone sans réseau puis envoyés avec l'heure réelle, « Terminer » bloqué tant qu'un enfant est à bord ou sans statut, avec « J'ai vérifié que le bus est vide ».
+- **Position** : envoyée par le téléphone du chauffeur toutes les ~8 s, seulement entre « Démarrer » et « Terminer » (bandeau visible). APK : en arrière-plan (plugin `@capacitor-community/background-geolocation`, permissions de localisation Android et iOS). Navigateur : l'écran reste allumé.
+- **Parent** : position du bus, arrêt de son enfant, heure de la dernière position et « arrive dans environ X min » (matin : du départ jusqu'à la descente au jardin ; soir : de la montée à la descente). Position de plus d'1 min : « Position non à jour », sans estimation. Jamais le nom ni l'arrêt des autres enfants. « Mon enfant ne prend pas le bus aujourd'hui ». Prévenu 5, 10 ou 15 min avant (une seule fois par trajet).
+- Positions effacées après 24 h (les heures de montée et de descente restent).
+- **Alerte de retard** (trajet non terminé 30 min après l'heure prévue) : `.github/workflows/bus.yml` appelle `/api/cron/bus` toutes les 5 minutes. Secrets GitHub à ajouter : `TEFLI_URL` et `CRON_SECRET` (même valeur que sur Vercel).
+- **Cartes** : Leaflet + OpenStreetMap (`www/vendor/leaflet`, adresse des tuiles dans `www/config.js`). Les tuiles publiques d'OSM conviennent pour un usage modéré ; au-delà, prendre un fournisseur de tuiles avec une clé **publique restreinte au domaine** (jamais de clé secrète dans le code).
+
+### Module Finance (interface C)
+- Tarif mensuel par enfant, remise, supplément bus (si Bus actif). Impayés calculés mois par mois sur l'année scolaire.
+- Paiements partiels : enfant, mois, montant, date, mode, payé par, encaissé par (compte connecté). Dépenses (Direction) : salaires des profs et chauffeurs, loyer, électricité, eau, carburant, autres.
+- Rien ne se supprime : annulation avec motif, auteur et date, exclue des totaux.
+- Administration : tarifs et paiements, sans dépenses, salaires ni bilan. Parent : ses paiements. Direction : tout, tableau de bord par mois et par année, bilan PDF (arabe) et Excel.
+- Montants en millimes entiers (jamais de virgule flottante), affichés en dinars avec 3 décimales.
+
+### Langue
+Bouton « ع / FR » en haut : menus, accueil et nouveaux écrans en arabe, de droite à gauche. Les anciens écrans restent en français.
+
+### Tests
+```bash
+npm run db        # base PostgreSQL locale (Docker)
+npm test          # accès par rôle, modules désactivés (403), isolation des jardins, bus, finance, paramètres
+```
+Les tests utilisent la base locale `tefli_test` (refusent toute autre base). `node server/demo-locale.mjs` crée un jardin de démonstration dans la base **locale** (serveur lancé sur le port 3010).
+
 ## Fonctionnement
 
 ### Espace Parents (connexion avec le numéro de téléphone)

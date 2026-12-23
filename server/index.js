@@ -1010,7 +1010,7 @@ app.post('/api/notes-eleves', auth, exigerModule('declarations'), exigerRole('ad
     [eleve.id, type, sujet, message, pieceId, req.user.id, destinataire]);
   if (destinataire === 'administration') {
     await notifier('admin', 'note', `📒 ${type} de ${req.user.nom} — ${eleve.nom} (${eleve.classe}) : « ${sujet} »${pieceId ? ' 📎' : ''}`);
-    return res.status(201).json({ ok: true, parents: 0 });
+    return res.status(201).json({ ok: true, parents: 0, administration: true });
   }
   const parents = await parentsDesEleves([eleve.id]);
   await notifier(parents, 'note', `📒 ${type} — ${eleve.nom} : « ${sujet} »${pieceId ? ' 📎' : ''}`);
